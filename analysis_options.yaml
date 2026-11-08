@@ -1,0 +1,13 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - windows/**
+    - macos/**
+    - linux/**
+linter:
+  rules:
+    - avoid_print
+    - prefer_const_constructors
+    - use_super_parameters

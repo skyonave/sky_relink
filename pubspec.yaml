@@ -1,0 +1,29 @@
+name: sky_relink
+description: "A desktop and mobile client for VPN and proxy profiles."
+publish_to: 'none'
+version: 0.1.0+23
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  crypto: ^3.0.7
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  ffi: ^2.1.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/ATTRIBUTION.txt
+    - assets/fonts/LICENSE-IBM-VGA.txt
+  fonts:
+    - family: Sky Terminal
+      fonts:
+        - asset: assets/fonts/PxPlus_IBM_VGA8.ttf

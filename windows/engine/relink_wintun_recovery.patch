@@ -1,0 +1,407 @@
+diff --git a/addressconfig.go b/addressconfig.go
+index 1c48e63..e9e9aca 100644
+--- a/addressconfig.go
++++ b/addressconfig.go
+@@ -19,44 +19,6 @@ import (
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
+ )
+ 
+-func cleanupAddressesOnDisconnectedInterfaces(family winipcfg.AddressFamily, addresses []net.IPNet) {
+-	if len(addresses) == 0 {
+-		return
+-	}
+-	includedInAddresses := func(a net.IPNet) bool {
+-		// TODO: this makes the whole algorithm O(n^2). But we can't stick net.IPNet in a Go hashmap. Bummer!
+-		for _, addr := range addresses {
+-			ip := addr.IP
+-			if ip4 := ip.To4(); ip4 != nil {
+-				ip = ip4
+-			}
+-			mA, _ := addr.Mask.Size()
+-			mB, _ := a.Mask.Size()
+-			if bytes.Equal(ip, a.IP) && mA == mB {
+-				return true
+-			}
+-		}
+-		return false
+-	}
+-	interfaces, err := winipcfg.GetAdaptersAddresses(family, winipcfg.GAAFlagDefault)
+-	if err != nil {
+-		return
+-	}
+-	for _, iface := range interfaces {
+-		if iface.OperStatus == winipcfg.IfOperStatusUp {
+-			continue
+-		}
+-		for address := iface.FirstUnicastAddress; address != nil; address = address.Next {
+-			ip := address.Address.IP()
+-			ipnet := net.IPNet{IP: ip, Mask: net.CIDRMask(int(address.OnLinkPrefixLength), 8*len(ip))}
+-			if includedInAddresses(ipnet) {
+-				log.Printf("Cleaning up stale address %s from interface ‘%s’", ipnet.String(), iface.FriendlyName())
+-				iface.LUID.DeleteIPAddress(ipnet)
+-			}
+-		}
+-	}
+-}
+-
+ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *tun.NativeTun) error {
+ 	luid := winipcfg.LUID(tun.LUID())
+ 
+@@ -103,12 +65,18 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
+ 		}
+ 	}
+ 
+-	err := luid.SetIPAddressesForFamily(family, addresses)
+-	if err == windows.ERROR_OBJECT_ALREADY_EXISTS {
+-		cleanupAddressesOnDisconnectedInterfaces(family, addresses)
+-		err = luid.SetIPAddressesForFamily(family, addresses)
++	// Relink's point-to-point adapter has no local IPv4 neighbors.
++	if family == windows.AF_INET {
++		ipif, err := luid.IPInterface(family)
++		if err != nil {
++			return err
++		}
++		ipif.DadTransmits = 0
++		if err := ipif.Set(); err != nil {
++			return err
++		}
+ 	}
+-	if err != nil {
++	if err := luid.SetIPAddressesForFamily(family, addresses); err != nil {
+ 		return err
+ 	}
+ 
+@@ -139,8 +107,7 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
+ 	}
+ 
+ 	if !conf.Interface.TableOff {
+-		err = luid.SetRoutesForFamily(family, deduplicatedRoutes)
+-		if err != nil {
++		if err := luid.SetRoutesForFamily(family, deduplicatedRoutes); err != nil {
+ 			return err
+ 		}
+ 	}
+@@ -166,7 +133,10 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
+ 		ipif.DadTransmits = 0
+ 		ipif.RouterDiscoveryBehavior = winipcfg.RouterDiscoveryDisabled
+ 	}
+-	return ipif.Set()
++	if err := ipif.Set(); err != nil {
++		return err
++	}
++	return luid.SetDNS(family, conf.Interface.DNS, conf.Interface.DNSSearch)
+ }
+ 
+ func enableFirewall(conf *conf.Config, tun *tun.NativeTun) error {
+diff --git a/service.go b/service.go
+index d6c3c13..281225d 100644
+--- a/service.go
++++ b/service.go
+@@ -7,6 +7,7 @@ package main
+ 
+ import (
+ 	"bytes"
++	"errors"
+ 	"fmt"
+ 	"log"
+ 	"net"
+@@ -26,6 +27,8 @@ import (
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/elevate"
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/ringlogger"
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
++	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/firewall"
++	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/version"
+ )
+ 
+@@ -41,6 +44,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 	var uapi net.Listener
+ 	var watcher *interfaceWatcher
+ 	var nativeTun *tun.NativeTun
++	var adapterMarked bool
+ 	var config *conf.Config
+ 	var err error
+ 	serviceError := services.ErrorSuccess
+@@ -51,15 +55,17 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 		if logErr != nil {
+ 			log.Println(logErr)
+ 		}
++		// Release dynamic filters before waiting on SCM or network callbacks.
++		firewall.DisableFirewall()
+ 		changes <- svc.Status{State: svc.StopPending}
+ 
+ 		stopIt := make(chan bool, 1)
+ 		go func() {
+-			t := time.NewTicker(time.Second * 30)
++			t := time.NewTimer(5 * time.Second)
++			defer t.Stop()
+ 			for {
+ 				select {
+ 				case <-t.C:
+-					t.Stop()
+ 					buf := make([]byte, 1024)
+ 					for {
+ 						n := runtime.Stack(buf, true)
+@@ -70,7 +76,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 						buf = make([]byte, 2*len(buf))
+ 					}
+ 					lines := bytes.Split(buf, []byte{'\n'})
+-					log.Println("Failed to shutdown after 30 seconds. Probably dead locked. Printing stack and killing.")
++					log.Println("Relink: shutdown exceeded five seconds; closing the worker")
+ 					for _, line := range lines {
+ 						if len(bytes.TrimSpace(line)) > 0 {
+ 							log.Println(string(line))
+@@ -79,12 +85,22 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 					os.Exit(777)
+ 					return
+ 				case <-stopIt:
+-					t.Stop()
+ 					return
+ 				}
+ 			}
+ 		}()
+ 
++		if adapterMarked {
++			luid := winipcfg.LUID(nativeTun.LUID())
++			for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
++				if routeErr := luid.FlushRoutes(family); routeErr != nil {
++					log.Printf("Relink: could not flush tunnel routes: %v", routeErr)
++				}
++				if dnsErr := luid.FlushDNS(family); dnsErr != nil {
++					log.Printf("Relink: could not clear tunnel DNS: %v", dnsErr)
++				}
++			}
++		}
+ 		if logErr == nil && dev != nil && config != nil {
+ 			logErr = runScriptCommand(config.Interface.PreDown, config.Name)
+ 		}
+@@ -96,6 +112,15 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 		}
+ 		if dev != nil {
+ 			dev.Close()
++		} else if nativeTun != nil {
++			nativeTun.Close()
++		}
++		if adapterMarked {
++			if cleanupErr := relinkCleanupAdapter(); cleanupErr != nil {
++				log.Printf("Relink: adapter removal could not be verified: %v", cleanupErr)
++			} else {
++				log.Println("Relink: adapter removal verified")
++			}
+ 		}
+ 		if logErr == nil && dev != nil && config != nil {
+ 			_ = runScriptCommand(config.Interface.PostDown, config.Name)
+@@ -110,6 +135,12 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 		return
+ 	}
+ 
++	owner, err := windows.OpenProcess(windows.SYNCHRONIZE, false, relinkOwnerPID)
++	if err != nil {
++		return
++	}
++	defer windows.CloseHandle(owner)
++
+ 	config, err = conf.FromWgQuickWithUnknownEncoding(service.ConfString, service.TunnelName)
+ 	if err != nil {
+ 		serviceError = services.ErrorLoadConfiguration
+@@ -142,6 +173,12 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 	}
+ 
+ 	log.Println("Resolving DNS names")
++	configuredRekeyTimeout := config.Interface.RekeyTimeout
++	if configuredRekeyTimeout == "" {
++		configuredRekeyTimeout = "0"
++	}
++	// Retry a lost initial packet within Relink's five-second startup budget.
++	config.Interface.RekeyTimeout = "2"
+ 	uapiConf, err := config.ToUAPI()
+ 	if err != nil {
+ 		serviceError = services.ErrorDNSLookup
+@@ -160,11 +197,20 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 			break
+ 		}
+ 	}
++	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
++		log.Println("Retrying Wintun creation with a new adapter GUID")
++		time.Sleep(650 * time.Millisecond)
++		wintun, err = tun.CreateTUNWithRequestedGUID(config.Name, nil, 0)
++	}
+ 	if err != nil {
+ 		serviceError = services.ErrorCreateWintun
+ 		return
+ 	}
+ 	nativeTun = wintun.(*tun.NativeTun)
++	if err = relinkMarkAdapter(nativeTun); err != nil {
++		return
++	}
++	adapterMarked = true
+ 	wintunVersion, err := nativeTun.RunningVersion()
+ 	if err != nil {
+ 		log.Printf("Warning: unable to determine Wintun version: %v", err)
+@@ -178,29 +224,15 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 		return
+ 	}
+ 
+-	err = enableFirewall(config, nativeTun)
+-	if err != nil {
+-		serviceError = services.ErrorFirewall
+-		return
+-	}
+-
+-	log.Println("Dropping privileges")
+-	err = elevate.DropAllPrivileges(true)
++	log.Println("Creating interface instance")
++	bind, err := relinkEndpointSocket(uapiConf)
+ 	if err != nil {
+-		serviceError = services.ErrorDropPrivileges
++		serviceError = services.ErrorBindSocketsToDefaultRoutes
+ 		return
+ 	}
+-
+-	log.Println("Creating interface instance")
+-	bind := conn.NewDefaultBind()
+ 	dev = device.NewDevice(wintun, bind, &device.Logger{log.Printf, log.Printf})
+ 
+ 	log.Println("Setting interface configuration")
+-	uapi, err = ipc.UAPIListen(config.Name)
+-	if err != nil {
+-		serviceError = services.ErrorUAPIListen
+-		return
+-	}
+ 	err = dev.IpcSet(uapiConf)
+ 	if err != nil {
+ 		serviceError = services.ErrorDeviceSetConfig
+@@ -208,32 +240,114 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 	}
+ 
+ 	log.Println("Bringing peers up")
+-	dev.Up()
+-
+-	watcher.Configure(bind.(conn.BindSocketToInterface), config, nativeTun)
+-
+-	log.Println("Listening for UAPI requests")
+-	go func() {
+-		for {
+-			conn, err := uapi.Accept()
+-			if err != nil {
+-				continue
+-			}
+-			go dev.IpcHandle(conn)
+-		}
+-	}()
+-
+-	err = runScriptCommand(config.Interface.PostUp, config.Name)
+-	if err != nil {
+-		serviceError = services.ErrorRunScript
++	if err = dev.Up(); err != nil {
++		serviceError = services.ErrorDeviceSetConfig
+ 		return
+ 	}
++	binder := bind.Bind.(conn.BindSocketToInterface)
++	for _, configPeer := range config.Peers {
++		if peer := dev.LookupPeer(device.NoisePublicKey(configPeer.PublicKey)); peer != nil {
++			peer.SendKeepalive()
++		}
++	}
+ 
+ 	changes <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+-	log.Println("Startup complete")
++	const leasePoll = 100 * time.Millisecond
++	ticker := time.NewTicker(leasePoll)
++	defer ticker.Stop()
++	var addressDeadline time.Time
++	var connectionConfirmed bool
++	var clientIPv4 net.IP
++	for _, address := range config.Interface.Addresses {
++		if address.IP.To4() != nil {
++			clientIPv4 = address.IP
++			break
++		}
++	}
++	if clientIPv4 == nil {
++		err = fmt.Errorf("Relink: no client IPv4 address in the tunnel configuration")
++		return
++	}
+ 
+ 	for {
+ 		select {
++		case <-ticker.C:
++			status, waitErr := windows.WaitForSingleObject(owner, 0)
++			if waitErr != nil || status != uint32(windows.WAIT_TIMEOUT) {
++				log.Println("Relink exited; restoring network")
++				return
++			}
++			lease, leaseErr := relinkNetworkLease()
++			if leaseErr != nil {
++				log.Println("Relink: adapter no longer requested; restoring network")
++				return
++			}
++			if !connectionConfirmed && uapi != nil && relinkNetworkConfirmed() {
++				connectionConfirmed = true
++				log.Println("Relink: connection confirmed; keeping tunnel active")
++			}
++			if !connectionConfirmed && time.Since(lease) >= 5*time.Second-leasePoll {
++				log.Println("Relink: network confirmation timed out; restoring network")
++				return
++			}
++			if uapi != nil {
++				continue
++			}
++			if !relinkHandshakeComplete(dev) {
++				continue
++			}
++			if addressDeadline.IsZero() {
++				if err = dev.IpcSet("rekey_timeout=" + configuredRekeyTimeout + "\n"); err != nil {
++					serviceError = services.ErrorDeviceSetConfig
++					return
++				}
++				if err = enableFirewall(config, nativeTun); err != nil {
++					serviceError = services.ErrorFirewall
++					return
++				}
++				if err = elevate.DropAllPrivileges(true); err != nil {
++					serviceError = services.ErrorDropPrivileges
++					return
++				}
++				watcher.Configure(binder, config, nativeTun)
++				addressDeadline = time.Now().Add(5 * time.Second)
++				log.Println("Waiting for the tunnel IPv4 address to be usable")
++			}
++			row, addressErr := winipcfg.LUID(nativeTun.LUID()).IPAddress(clientIPv4)
++			if addressErr != nil || row.DadState != winipcfg.DadStatePreferred {
++				if addressErr == nil && row.DadState == winipcfg.DadStateDuplicate {
++					err = fmt.Errorf("Relink: Windows reported a duplicate tunnel IPv4 address")
++					serviceError = services.ErrorSetNetConfig
++					return
++				}
++				if time.Now().After(addressDeadline) {
++					err = fmt.Errorf("Relink: tunnel IPv4 address did not become usable")
++					serviceError = services.ErrorSetNetConfig
++					return
++				}
++				continue
++			}
++			log.Println("Tunnel IPv4 address is ready")
++			uapi, err = ipc.UAPIListen(config.Name)
++			if err != nil {
++				serviceError = services.ErrorUAPIListen
++				return
++			}
++			listener := uapi
++			go func() {
++				for {
++					connection, acceptErr := listener.Accept()
++					if acceptErr != nil {
++						return
++					}
++					go dev.IpcHandle(connection)
++				}
++			}()
++			if err = runScriptCommand(config.Interface.PostUp, config.Name); err != nil {
++				serviceError = services.ErrorRunScript
++				return
++			}
++			log.Println("Startup complete")
+ 		case c := <-r:
+ 			switch c.Cmd {
+ 			case svc.Stop, svc.Shutdown:

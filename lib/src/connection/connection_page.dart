@@ -1,0 +1,315 @@
+import 'package:flutter/material.dart';
+
+import '../profiles/profile.dart';
+
+import '../ui/desktop_select.dart';
+import '../ui/relink_theme.dart';
+import 'tunnel_runtime.dart';
+import 'connection_mode.dart';
+
+export 'connection_mode.dart';
+
+enum ConnectionCheck { idle, running, passed }
+
+class ConnectionPage extends StatelessWidget {
+  const ConnectionPage({
+    required this.profile,
+    required this.connected,
+    required this.check,
+    required this.onCheck,
+    required this.onToggleConnection,
+    required this.onChooseProfile,
+    required this.busy,
+    required this.mode,
+    required this.onMode,
+    this.rulesAvailable = false,
+    this.modeLoading = false,
+    this.connecting = false,
+    this.onCancelConnection,
+    this.error,
+    this.traffic,
+    this.handshakeMs,
+    this.installStage,
+    this.installProgress,
+    super.key,
+  });
+
+  final Profile? profile;
+  final bool connected;
+  final ConnectionCheck check;
+  final VoidCallback onCheck;
+  final VoidCallback onToggleConnection;
+  final VoidCallback onChooseProfile;
+  final bool busy;
+  final ConnectionMode mode;
+  final ValueChanged<ConnectionMode> onMode;
+  final bool rulesAvailable;
+  final bool modeLoading;
+  final bool connecting;
+  final VoidCallback? onCancelConnection;
+  final String? error;
+  final TunnelTraffic? traffic;
+  final int? handshakeMs;
+  final String? installStage;
+  final double? installProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = this.profile;
+    final demo = profile != null && profile.protocolId == null;
+    final direct = mode == ConnectionMode.direct;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Panel(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    connected
+                        ? Icons.check_circle_outline
+                        : Icons.power_settings_new,
+                    size: 21,
+                    color: connected ? success : muted,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      installStage ??
+                          (busy
+                              ? 'Подождите…'
+                              : connected
+                              ? 'Подключено'
+                              : direct
+                              ? 'Без VPN'
+                              : 'Не подключено'),
+                      style: const TextStyle(fontSize: 24),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Tooltip(
+                      message: profile?.endpoint ?? 'Выбрать профиль',
+                      child: TextButton(
+                        onPressed: busy ? null : onChooseProfile,
+                        style: TextButton.styleFrom(
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          foregroundColor: foreground,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.dns_outlined,
+                              size: 16,
+                              color: muted,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                profile?.name ?? 'Выбрать профиль',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Icon(
+                              Icons.chevron_right,
+                              size: 15,
+                              color: muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Visibility(
+                    visible: !modeLoading,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: DesktopSelect<ConnectionMode>(
+                      label: 'Режим работы',
+                      value: mode,
+                      width: 120,
+                      options: {
+                        for (final option in ConnectionMode.values)
+                          option: option.label,
+                      },
+                      disabled: {if (!rulesAvailable) ConnectionMode.rules},
+                      onChanged: busy ? null : onMode,
+                    ),
+                  ),
+                ],
+              ),
+              if (installProgress case final progress?) ...[
+                const SizedBox(height: 12),
+                LinearProgressIndicator(value: progress),
+              ],
+              if (connected) ...[
+                if (traffic?.recovering == true)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Восстанавливаем связь',
+                      style: TextStyle(fontSize: 14, color: accent),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                const Divider(),
+                const SizedBox(height: 11),
+                Row(
+                  children: [
+                    _Metric(label: 'Пинг', value: demo ? '42 ms' : '—'),
+                    _Metric(
+                      label: 'Получено',
+                      value: demo ? '12.4 MB' : _bytes(traffic?.received),
+                    ),
+                    _Metric(
+                      label: 'Отправлено',
+                      value: demo ? '1.8 MB' : _bytes(traffic?.sent),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 38,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: connecting
+                          ? OutlinedButton(
+                              onPressed: onCancelConnection,
+                              child: const Text('Отмена'),
+                            )
+                          : connected
+                          ? OutlinedButton(
+                              onPressed: busy || direct || profile == null
+                                  ? null
+                                  : onToggleConnection,
+                              child: const Text('Отключить'),
+                            )
+                          : FilledButton(
+                              onPressed: busy || direct || profile == null
+                                  ? null
+                                  : onToggleConnection,
+                              child: const Text('Подключить'),
+                            ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed:
+                            profile != null &&
+                                !direct &&
+                                !busy &&
+                                check != ConnectionCheck.running
+                            ? onCheck
+                            : null,
+                        child: Text(
+                          check == ConnectionCheck.running
+                              ? 'Проверка…'
+                              : 'Проверить',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 12),
+          Panel(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              error!,
+              style: const TextStyle(fontSize: 16, color: accent),
+            ),
+          ),
+        ],
+        if (check == ConnectionCheck.passed) ...[
+          const SizedBox(height: 16),
+          if (demo)
+            const Panel(
+              padding: EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Проверка профиля',
+                          style: TextStyle(fontSize: 17),
+                        ),
+                      ),
+                      Text(
+                        'Узел доступен',
+                        style: TextStyle(fontSize: 14, color: success),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 11),
+                  Divider(),
+                  SizedBox(height: 11),
+                  Row(
+                    children: [
+                      _Metric(label: 'Задержка', value: '37 ms'),
+                      _Metric(label: 'Загрузка', value: '124 Mbps'),
+                      _Metric(label: 'Отдача', value: '38 Mbps'),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else
+            Panel(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                handshakeMs != null
+                    ? 'Рукопожатие подтверждено · $handshakeMs ms'
+                    : 'Туннель отвечает на запрос состояния',
+                style: const TextStyle(color: success),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+String _bytes(int? value) {
+  if (value == null) return '—';
+  if (value < 1000) return '$value B';
+  if (value < 1000000) return '${(value / 1000).toStringAsFixed(1)} KB';
+  return '${(value / 1000000).toStringAsFixed(1)} MB';
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 14, color: muted)),
+        const SizedBox(height: 3),
+        Text(value, style: const TextStyle(fontSize: 18)),
+      ],
+    ),
+  );
+}
