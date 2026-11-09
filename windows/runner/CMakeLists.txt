@@ -46,3 +46,18 @@ add_executable(relink_awg_worker "awg_worker.cpp" "windows_sessions.cpp" "routin
 target_compile_features(relink_awg_worker PRIVATE cxx_std_20)
 target_link_libraries(relink_awg_worker PRIVATE "iphlpapi.lib" "advapi32.lib" "ws2_32.lib" "ole32.lib")
 add_dependencies(${BINARY_NAME} relink_awg_worker)
+
+add_executable(relink_setup_maintenance
+  "../setup/maintenance.cpp"
+  "../setup/owned_files.cpp"
+  "../setup/runtime_cleanup.cpp"
+)
+target_compile_features(relink_setup_maintenance PRIVATE cxx_std_20)
+target_compile_definitions(relink_setup_maintenance PRIVATE
+  UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(relink_setup_maintenance PRIVATE /W4 /EHsc)
+set_property(TARGET relink_setup_maintenance PROPERTY MSVC_RUNTIME_LIBRARY
+  "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(relink_setup_maintenance PRIVATE
+  advapi32 cfgmgr32 iphlpapi ole32 setupapi shell32 user32 uuid)
+add_dependencies(${BINARY_NAME} relink_setup_maintenance)

@@ -92,6 +92,25 @@ bool FlutterWindow::OnCreate() {
     if (call.method_name() == "version") {
       result->Success(flutter::EncodableValue(std::string(FLUTTER_VERSION)));
       return;
+    } else if (call.method_name() == "setLanguage") {
+      const auto* language = call.arguments()
+          ? std::get_if<std::string>(call.arguments()) : nullptr;
+      if (!language || (*language != "en" && *language != "ru")) {
+        result->Error("invalid_language");
+        return;
+      }
+      auto* primary = owner_ ? owner_ : this;
+      primary->english_ = *language == "en";
+      if (primary->advanced_ && primary->advanced_->GetHandle()) {
+        SetWindowTextW(primary->advanced_->GetHandle(),
+                       primary->english_ ? L"Sky Relink - Advanced"
+                           : L"Sky Relink - \u0414\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u043e");
+      }
+      if (owner_) {
+        owner_->NotifyLanguage(*language);
+      } else if (advanced_) {
+        advanced_->NotifyLanguage(*language);
+      }
     } else if (call.method_name() == "prepareAdvanced" && !owner_) {
       if (!ShowAdvanced(false)) {
         result->Error("advanced_window_failed");
@@ -174,7 +193,9 @@ bool FlutterWindow::ShowAdvanced(bool show) {
   auto project = project_;
   project.set_dart_entrypoint_arguments({"--advanced"});
   advanced_ = std::make_unique<FlutterWindow>(project, this);
-  if (!advanced_->Create(L"Sky Relink - Advanced", {10, 10}, {640, 480})) {
+  const auto* title = english_ ? L"Sky Relink - Advanced"
+      : L"Sky Relink - \u0414\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u043e";
+  if (!advanced_->Create(title, {10, 10}, {640, 480})) {
     advanced_->Destroy();
     advanced_.reset();
     return false;
@@ -194,6 +215,16 @@ void FlutterWindow::NotifyAdvancedVisibility(bool visible) {
       &flutter::StandardMethodCodec::GetInstance());
   channel.InvokeMethod("advancedVisibility",
       std::make_unique<flutter::EncodableValue>(visible));
+}
+
+void FlutterWindow::NotifyLanguage(const std::string& language) {
+  if (!flutter_controller_) return;
+  flutter::MethodChannel<flutter::EncodableValue> channel(
+      flutter_controller_->engine()->messenger(),
+      "dev.skyonet.sky_relink/window",
+      &flutter::StandardMethodCodec::GetInstance());
+  channel.InvokeMethod("languageChanged",
+      std::make_unique<flutter::EncodableValue>(language));
 }
 
 void FlutterWindow::RefreshAdvanced(const char* method) {
@@ -266,9 +297,10 @@ void FlutterWindow::ShowTrayMenu(HWND window) {
   if (!menu) {
     return;
   }
-  AppendMenuW(menu, MF_STRING, kShowWindow, L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c");
+  AppendMenuW(menu, MF_STRING, kShowWindow,
+              english_ ? L"Open" : L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kExit, L"\u0412\u044b\u0439\u0442\u0438");
+  AppendMenuW(menu, MF_STRING, kExit, english_ ? L"Exit" : L"\u0412\u044b\u0439\u0442\u0438");
   POINT cursor{};
   GetCursorPos(&cursor);
   SetForegroundWindow(window);

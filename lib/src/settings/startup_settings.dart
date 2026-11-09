@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../platform/windows/windows_startup.dart';
 import '../ui/relink_theme.dart';
 
@@ -28,7 +29,7 @@ class _StartupSettingsState extends State<StartupSettings> {
       final registration = await widget.store.load();
       if (mounted) setState(() => _registration = registration);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Не удалось прочитать автозапуск.');
+      if (mounted) setState(() => _error = tr(TextId.startupReadFailed));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -45,7 +46,7 @@ class _StartupSettingsState extends State<StartupSettings> {
       final registration = await widget.store.load();
       if (mounted) setState(() => _registration = registration);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Не удалось изменить автозапуск.');
+      if (mounted) setState(() => _error = tr(TextId.startupSaveFailed));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -61,15 +62,18 @@ class _StartupSettingsState extends State<StartupSettings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 8, bottom: 4),
-            child: Text('Запуск Windows', style: TextStyle(fontSize: 18)),
+          Padding(
+            padding: const EdgeInsets.only(left: 8, bottom: 4),
+            child: Text(
+              tr(TextId.windowsStartup),
+              style: const TextStyle(fontSize: 18),
+            ),
           ),
           CheckboxListTile(
             dense: true,
             controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('Запускать при входе в Windows'),
-            subtitle: const Text('Windows запросит права администратора.'),
+            title: Text(tr(TextId.launchOnSignIn)),
+            subtitle: Text(tr(TextId.windowsAdministratorPrompt)),
             value: options.enabled,
             onChanged: editable
                 ? (value) => _save((
@@ -82,7 +86,7 @@ class _StartupSettingsState extends State<StartupSettings> {
           CheckboxListTile(
             dense: true,
             controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('Запускать в трее'),
+            title: Text(tr(TextId.launchInTray)),
             value: options.tray,
             onChanged: editable && options.enabled
                 ? (value) => _save((
@@ -95,7 +99,7 @@ class _StartupSettingsState extends State<StartupSettings> {
           CheckboxListTile(
             dense: true,
             controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('Подключать последний профиль'),
+            title: Text(tr(TextId.connectLastProfile)),
             value: options.connect,
             onChanged: editable && options.enabled
                 ? (value) => _save((
@@ -106,12 +110,12 @@ class _StartupSettingsState extends State<StartupSettings> {
                 : null,
           ),
           if (_registration?.currentBuild == false) ...[
-            const Text('Автозапуск указывает на другую сборку Relink.'),
+            Text(tr(TextId.startupDifferentBuild)),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
                 onPressed: editable ? () => _save(options) : null,
-                child: const Text('Использовать текущую сборку'),
+                child: Text(tr(TextId.useCurrentBuild)),
               ),
             ),
           ],
@@ -128,7 +132,7 @@ class _StartupSettingsState extends State<StartupSettings> {
                   });
                   _load();
                 },
-                child: const Text('Повторить'),
+                child: Text(tr(TextId.retry)),
               ),
             ),
         ],

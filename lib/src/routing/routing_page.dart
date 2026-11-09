@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../platform/windows/routing_rule_store.dart';
 import '../platform/windows/session_monitor.dart';
 import '../sessions/session.dart';
@@ -10,9 +11,9 @@ import '../ui/relink_theme.dart';
 import 'routing_rules.dart';
 
 const _typeLabels = {
-  RoutingRuleType.process: 'Приложение',
-  RoutingRuleType.domain: 'Домен',
-  RoutingRuleType.subnet: 'IP или подсеть',
+  RoutingRuleType.process: TextId.appRule,
+  RoutingRuleType.domain: TextId.domainRule,
+  RoutingRuleType.subnet: TextId.subnetRule,
 };
 
 class RoutingPage extends StatefulWidget {
@@ -45,7 +46,7 @@ class _RoutingPageState extends State<RoutingPage> {
       _loaded = true;
       _error = null;
     } catch (_) {
-      _error = 'Не удалось загрузить правила.';
+      _error = tr(TextId.rulesLoadFailed);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -67,7 +68,7 @@ class _RoutingPageState extends State<RoutingPage> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Не удалось сохранить правила.');
+      if (mounted) setState(() => _error = tr(TextId.rulesSaveFailed));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -96,15 +97,18 @@ class _RoutingPageState extends State<RoutingPage> {
     children: [
       Row(
         children: [
-          const Expanded(
-            child: Text('Маршрутизация', style: TextStyle(fontSize: 24)),
+          Expanded(
+            child: Text(
+              tr(TextId.routing),
+              style: const TextStyle(fontSize: 24),
+            ),
           ),
           OutlinedButton.icon(
             onPressed: !_canEdit || _rules.length >= maxRoutingRules
                 ? null
                 : _edit,
             icon: const Icon(Icons.add, size: 17),
-            label: const Text('Добавить исключение'),
+            label: Text(tr(TextId.addException)),
           ),
         ],
       ),
@@ -113,14 +117,14 @@ class _RoutingPageState extends State<RoutingPage> {
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            const Expanded(child: Text('Маршрут по умолчанию')),
+            Expanded(child: Text(tr(TextId.defaultRoute))),
             DesktopSelect<RoutingAction>(
-              label: 'Маршрут по умолчанию',
+              label: tr(TextId.defaultRoute),
               value: _fallback,
               width: 164,
-              options: const {
-                RoutingAction.direct: 'Всё напрямую',
-                RoutingAction.tunnel: 'Всё через VPN',
+              options: {
+                RoutingAction.direct: tr(TextId.everythingDirect),
+                RoutingAction.tunnel: tr(TextId.everythingViaVpn),
               },
               onChanged: !_canEdit
                   ? null
@@ -131,7 +135,9 @@ class _RoutingPageState extends State<RoutingPage> {
       ),
       const SizedBox(height: 10),
       Text(
-        'Исключения идут ${_fallback.opposite.label.toLowerCase()}. Изменения применяются при следующем подключении.',
+        tr(TextId.exceptionsReconnect, [
+          _fallback.opposite.label.toLowerCase(),
+        ]),
         style: const TextStyle(color: muted),
       ),
       const SizedBox(height: 12),
@@ -145,11 +151,11 @@ class _RoutingPageState extends State<RoutingPage> {
               setState(() => _loading = true);
               _load();
             },
-            child: const Text('Повторить'),
+            child: Text(tr(TextId.retry)),
           ),
         ),
       if (_loaded && _rules.isEmpty)
-        const Text('Исключений пока нет', style: TextStyle(color: muted)),
+        Text(tr(TextId.noExceptions), style: const TextStyle(color: muted)),
       if (_rules.isNotEmpty)
         Panel(
           child: Column(
@@ -163,11 +169,11 @@ class _RoutingPageState extends State<RoutingPage> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '${_typeLabels[rule.type]} · ${_fallback.opposite.label}',
+                    '${tr(_typeLabels[rule.type]!)} · ${_fallback.opposite.label}',
                   ),
                   onTap: _saving ? null : () => _edit(rule),
                   trailing: IconButton(
-                    tooltip: 'Удалить исключение',
+                    tooltip: tr(TextId.deleteException),
                     onPressed: _saving
                         ? null
                         : () => _save(
@@ -239,17 +245,16 @@ class _RuleDialogState extends State<_RuleDialog> {
     try {
       final rule = RoutingRule(_input.text, type: _type);
       if (widget.others.any((item) => item.identity == rule.identity)) {
-        setState(() => _error = 'Такое исключение уже есть.');
+        setState(() => _error = tr(TextId.duplicateException));
         return;
       }
       Navigator.of(context).pop(rule);
     } on FormatException {
       setState(() {
         _error = switch (_type) {
-          RoutingRuleType.process =>
-            'Укажите имя .exe или полный путь к файлу.',
-          RoutingRuleType.domain => 'Введите домен в формате example.com.',
-          RoutingRuleType.subnet => 'Введите IP или сеть с префиксом CIDR.',
+          RoutingRuleType.process => tr(TextId.invalidProcessRule),
+          RoutingRuleType.domain => tr(TextId.invalidDomainRule),
+          RoutingRuleType.subnet => tr(TextId.invalidSubnetRule),
         };
       });
     }
@@ -281,12 +286,14 @@ class _RuleDialogState extends State<_RuleDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.old == null ? 'Новое исключение' : 'Исключение',
+                      widget.old == null
+                          ? tr(TextId.newException)
+                          : tr(TextId.exception),
                       style: const TextStyle(fontSize: 22),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Закрыть',
+                    tooltip: tr(TextId.close),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close, size: 18),
                   ),
@@ -296,9 +303,12 @@ class _RuleDialogState extends State<_RuleDialog> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: DesktopSelect<RoutingRuleType>(
-                  label: 'Тип исключения',
+                  label: tr(TextId.exceptionType),
                   value: _type,
-                  options: _typeLabels,
+                  options: {
+                    for (final entry in _typeLabels.entries)
+                      entry.key: tr(entry.value),
+                  },
                   width: 178,
                   onChanged: (value) {
                     if (value == _type) return;
@@ -321,11 +331,9 @@ class _RuleDialogState extends State<_RuleDialog> {
                 onSubmitted: (_) => _confirm(),
                 decoration: InputDecoration(
                   hintText: switch (_type) {
-                    RoutingRuleType.process =>
-                      'Найти процесс или ввести имя .exe',
+                    RoutingRuleType.process => tr(TextId.searchProcess),
                     RoutingRuleType.domain => 'example.com',
-                    RoutingRuleType.subnet =>
-                      '192.168.1.0/24 или 2001:db8::/32',
+                    RoutingRuleType.subnet => tr(TextId.cidrExamples),
                   },
                   prefixIcon: isProcess
                       ? const Icon(Icons.search, size: 17)
@@ -337,14 +345,14 @@ class _RuleDialogState extends State<_RuleDialog> {
               if (isProcess) ...[
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Запущенные процессы',
-                        style: TextStyle(color: muted),
+                        tr(TextId.runningProcesses),
+                        style: const TextStyle(color: muted),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Обновить список',
+                      tooltip: tr(TextId.refreshList),
                       onPressed: _loading ? null : _loadProcesses,
                       icon: const Icon(Icons.refresh, size: 17),
                     ),
@@ -357,10 +365,10 @@ class _RuleDialogState extends State<_RuleDialog> {
                             padding: const EdgeInsets.all(10),
                             child: Text(
                               _loading
-                                  ? 'Читаем процессы…'
+                                  ? tr(TextId.readingProcesses)
                                   : _unavailable
-                                  ? 'Список недоступен. Можно ввести имя вручную.'
-                                  : 'Подходящих процессов нет',
+                                  ? tr(TextId.processListUnavailable)
+                                  : tr(TextId.noMatchingProcesses),
                               style: const TextStyle(color: muted),
                             ),
                           )
@@ -399,8 +407,8 @@ class _RuleDialogState extends State<_RuleDialog> {
               ] else
                 Text(
                   _type == RoutingRuleType.domain
-                      ? 'Домен и его поддомены. Кириллические домены вводятся в формате xn--.'
-                      : 'Поддерживаются IPv4 и IPv6. Без префикса правило действует на один адрес.',
+                      ? tr(TextId.domainRuleHelp)
+                      : tr(TextId.subnetRuleHelp),
                   style: const TextStyle(color: muted),
                 ),
               const SizedBox(height: 12),
@@ -414,12 +422,12 @@ class _RuleDialogState extends State<_RuleDialog> {
                   ),
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Отмена'),
+                    child: Text(tr(TextId.cancel)),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: query.isEmpty ? null : _confirm,
-                    child: const Text('Сохранить'),
+                    child: Text(tr(TextId.save)),
                   ),
                 ],
               ),

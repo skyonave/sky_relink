@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../localization/relink_strings.dart';
 import '../connection/logs_page.dart';
 import '../platform/windows/session_monitor.dart';
 import '../sessions/sessions_page.dart';
@@ -11,33 +13,48 @@ import '../settings/settings_page.dart';
 import '../platform/windows/windows_startup.dart';
 import '../ui/relink_theme.dart';
 import '../ui/window_header.dart';
+import '../localization/relink_locale.dart';
 import 'advanced_state.dart';
 
 class AdvancedApp extends StatelessWidget {
-  const AdvancedApp({super.key});
+  const AdvancedApp({this.locale, super.key});
+  final RelinkLocale? locale;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => switch (locale) {
+    final preference? => ListenableBuilder(
+      listenable: preference,
+      builder: (_, _) => _app(),
+    ),
+    null => _app(),
+  };
+
+  Widget _app() => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Sky Relink · Дополнительно',
+    title: tr(TextId.advancedTitle),
     theme: relinkTheme(),
-    home: const _AdvancedWindow(),
+    locale: Locale(locale?.language.code ?? 'ru'),
+    supportedLocales: const [Locale('ru'), Locale('en')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: _AdvancedWindow(locale: locale),
   );
 }
 
 enum _Page {
-  settings('Настройки', Icons.settings_outlined),
-  sessions('Сессии', Icons.swap_horiz),
-  logs('Логи', Icons.receipt_long_outlined),
-  routing('Маршрутизация', Icons.alt_route);
+  settings(TextId.settings, Icons.settings_outlined),
+  sessions(TextId.sessions, Icons.swap_horiz),
+  logs(TextId.logs, Icons.receipt_long_outlined),
+  routing(TextId.routing, Icons.alt_route);
 
-  const _Page(this.label, this.icon);
-  final String label;
+  const _Page(this.text, this.icon);
+  final TextId text;
+  String get label => tr(text);
   final IconData icon;
 }
 
 class _AdvancedWindow extends StatefulWidget {
-  const _AdvancedWindow();
+  const _AdvancedWindow({this.locale});
+  final RelinkLocale? locale;
 
   @override
   State<_AdvancedWindow> createState() => _AdvancedWindowState();
@@ -57,6 +74,8 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
     _window.setMethodCallHandler((call) async {
       if (call.method == 'advancedVisibility') {
         _setVisible(call.arguments == true);
+      } else if (call.method == 'languageChanged') {
+        widget.locale?.accept(call.arguments);
       }
     });
     unawaited(_loadVisibility());
@@ -179,6 +198,7 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
                                 children: [
                                   switch (_page) {
                                     _Page.settings => SettingsPage(
+                                      locale: widget.locale,
                                       version: _state.version,
                                       startup: const WindowsStartup(),
                                     ),

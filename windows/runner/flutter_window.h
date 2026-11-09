@@ -6,6 +6,7 @@
 #include <flutter/flutter_view_controller.h>
 
 #include <memory>
+#include <string>
 #include <shellapi.h>
 
 #include "win32_window.h"
@@ -33,6 +34,7 @@ class FlutterWindow : public Win32Window {
   bool AddTrayIcon(HWND window);
   bool ShowAdvanced(bool show = true);
   void NotifyAdvancedVisibility(bool visible);
+  void NotifyLanguage(const std::string& language);
   bool advanced_requested_ = false;
   void RefreshAdvanced(const char* method);
   FlutterWindow* const owner_;
@@ -47,6 +49,7 @@ class FlutterWindow : public Win32Window {
   UINT taskbar_created_ = 0;
   UINT activate_message_ = 0;
   bool tray_ready_ = false;
+  bool english_ = false;
 
   // The project to run.
   flutter::DartProject project_;

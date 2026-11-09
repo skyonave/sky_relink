@@ -1,3 +1,5 @@
+import '../../localization/relink_strings.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -81,8 +83,7 @@ final class WindowsRoutingRuntime
           type: InternetAddressType.IPv4,
         ).timeout(_requestTimeout)).first;
     final localAppData = Platform.environment['LOCALAPPDATA'];
-    if (localAppData == null)
-      throw const TunnelError('Не найдена папка данных Relink.');
+    if (localAppData == null) throw TunnelError(tr(TextId.relinkDataMissing));
     final directory = await Directory('$localAppData\\SkyRelink\\routing')
         .create(recursive: true);
     final routing = useRoutingRules
@@ -92,9 +93,7 @@ final class WindowsRoutingRuntime
     try {
       strictRoute = await const RoutingSettingsStore().loadStrictRoute();
     } catch (_) {
-      throw const TunnelError(
-        'Не удалось прочитать настройку строгой маршрутизации. Проверьте «Настройки».',
-      );
+      throw TunnelError(tr(TextId.strictRoutingReadFailed));
     }
     final port = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     _origin = Uri.parse('http://127.0.0.1:${port.port}');
@@ -147,10 +146,7 @@ final class WindowsRoutingRuntime
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
       }
-      if (!ready)
-        throw const TunnelError(
-          'Компонент NaiveProxy не запустился. Откройте «Логи».',
-        );
+      if (!ready) throw TunnelError(tr(TextId.naiveStartFailed));
     }
     _requireActive();
     final process = await _launchCore(
@@ -182,7 +178,7 @@ final class WindowsRoutingRuntime
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
-    throw const TunnelError('Движок правил не запустился.');
+    throw TunnelError(tr(TextId.rulesEngineStartFailed));
   }
 
   Future<Process> _launchCore(
@@ -250,7 +246,7 @@ final class WindowsRoutingRuntime
   }
 
   void _requireActive() {
-    if (_cancelled) throw const TunnelError('Подключение отменено.');
+    if (_cancelled) throw const TunnelError.cancelled();
   }
 
   Future<Object?> _api(
@@ -273,8 +269,8 @@ final class WindowsRoutingRuntime
     if (response.statusCode != 200 && response.statusCode != 204) {
       throw TunnelError(
         path.startsWith('/proxies/Relink/delay')
-            ? 'Не удалось связаться с сервером. Подробности в «Логах».'
-            : 'Движок подключения отклонил запрос (HTTP ${response.statusCode}).',
+            ? tr(TextId.serverConnectionFailed)
+            : tr(TextId.engineRequestRejected, [response.statusCode]),
       );
     }
     return text.isEmpty ? null : jsonDecode(text);
@@ -285,7 +281,7 @@ final class WindowsRoutingRuntime
       '--routing-tun-status',
     ]).timeout(_requestTimeout);
     if (result.exitCode != 0) {
-      throw const TunnelError('Не удалось проверить адаптер Relink в Windows.');
+      throw TunnelError(tr(TextId.adapterCheckFailed));
     }
     return (result.stdout as String).trim();
   }
@@ -316,9 +312,7 @@ final class WindowsRoutingRuntime
       for (var attempt = 0; attempt < 15; attempt++) {
         _requireActive();
         if (_workerExited || _transportExited) {
-          throw const TunnelError(
-            'Движок маршрутизации остановился при запуске.',
-          );
+          throw TunnelError(tr(TextId.routingEngineExitedAtStartup));
         }
         status = await _tunStatus();
         if (status == 'ready') {
@@ -328,8 +322,8 @@ final class WindowsRoutingRuntime
               LogSource.windows,
               LogLevel.info,
               useRoutingRules
-                  ? 'Маршрутизация по приложениям включена'
-                  : 'Туннель включён',
+                  ? tr(TextId.perAppRoutingEnabled)
+                  : tr(TextId.tunnelEnabled),
             ),
           );
           return;
@@ -343,9 +337,7 @@ final class WindowsRoutingRuntime
           'Relink TUN startup: $status',
         ),
       );
-      throw const TunnelError(
-        'Windows не подготовила адаптер и маршруты Relink.',
-      );
+      throw TunnelError(tr(TextId.adapterAndRoutesSetupFailed));
     } catch (_) {
       await _stop();
       rethrow;
@@ -426,7 +418,7 @@ final class WindowsRoutingRuntime
   Future<Map> _connections() async {
     if (!_running) return {};
     if (_workerExited || _transportExited)
-      throw const TunnelError('Движок подключения остановился.');
+      throw TunnelError(tr(TextId.connectionEngineStopped));
     return await _api('GET', '/connections') as Map;
   }
 
@@ -440,7 +432,7 @@ final class WindowsRoutingRuntime
       );
     } catch (_) {
       if (_workerExited || _transportExited) {
-        throw const TunnelError('Движок маршрутизации остановился.');
+        throw TunnelError(tr(TextId.routingEngineStopped));
       }
       return TunnelTraffic(
         _lastTraffic.received,

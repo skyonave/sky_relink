@@ -56,13 +56,19 @@ void main([List<String> arguments = const []]) {
       await tester.pumpAndSettle();
       expect(find.text('Без VPN'), findsOneWidget);
 
-      await const MethodChannel('dev.skyonet.sky_relink/window')
-          .invokeMethod<void>('prepareAdvanced');
-      final prepared = _WindowsTestWindow('Sky Relink - Advanced');
+      const channel = MethodChannel('dev.skyonet.sky_relink/window');
+      await channel.invokeMethod<void>('prepareAdvanced');
+      final prepared = _WindowsTestWindow('Sky Relink - Дополнительно');
       expect(prepared.isVisible, isFalse);
+      await channel.invokeMethod<void>('setLanguage', 'en');
+      expect(
+        _WindowsTestWindow('Sky Relink - Advanced')._handle,
+        prepared._handle,
+      );
+      await channel.invokeMethod<void>('setLanguage', 'ru');
       await tester.tap(advanced);
       await tester.pumpAndSettle();
-      final dashboard = _WindowsTestWindow('Sky Relink - Advanced');
+      final dashboard = _WindowsTestWindow('Sky Relink - Дополнительно');
       await dashboard.waitUntilVisible(true);
       expect(compact.isVisible, isTrue);
       expect(dashboard.dimensions, compact.advancedDimensions);
@@ -72,7 +78,7 @@ void main([List<String> arguments = const []]) {
       final reopening = Stopwatch()..start();
       await tester.tap(advanced);
       await tester.pumpAndSettle();
-      final reopened = _WindowsTestWindow('Sky Relink - Advanced');
+      final reopened = _WindowsTestWindow('Sky Relink - Дополнительно');
       expect(reopened._handle, prepared._handle);
       await reopened.waitUntilVisible(true);
       debugPrint('Advanced warm reopen: ${reopening.elapsedMilliseconds} ms');
@@ -90,7 +96,7 @@ void main([List<String> arguments = const []]) {
       await tester.pumpAndSettle();
 
       expect(find.text('Не подключено'), findsOneWidget);
-      expect(find.text('V0.1.0 build 23'), findsOneWidget);
+      expect(find.text('V0.2.0 build 26'), findsOneWidget);
       expect(find.text('Макет'), findsNothing);
       expect(find.text('Основной'), findsOneWidget);
       expect(find.text('Пинг'), findsNothing);
@@ -109,7 +115,7 @@ void main([List<String> arguments = const []]) {
       await tester.tap(find.text('Подключить'));
       await tester.pumpAndSettle();
       expect(find.text('Подключено'), findsOneWidget);
-      expect(find.text('V0.1.0 build 23'), findsOneWidget);
+      expect(find.text('V0.2.0 build 26'), findsOneWidget);
       expect(find.text('Полный туннель'), findsNothing);
       expect(find.text('42 ms'), findsOneWidget);
       expect(find.text('12.4 MB'), findsOneWidget);

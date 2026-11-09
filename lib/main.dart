@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,16 +8,25 @@ import 'src/app/relink_app.dart';
 import 'src/advanced/advanced_app.dart';
 import 'src/platform/windows/windows_profile_store.dart';
 import 'src/platform/windows/connection_mode_store.dart';
+import 'src/localization/relink_locale.dart';
 
-void main(List<String> arguments) {
+Future<void> main(List<String> arguments) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final localAppData = Platform.environment['LOCALAPPDATA'];
+  final locale = RelinkLocale(
+    file: Platform.isWindows && localAppData != null
+        ? File('$localAppData\\SkyRelink\\language')
+        : null,
+  );
+  await locale.load();
   if (arguments.contains('--advanced')) {
-    runApp(const AdvancedApp());
+    runApp(AdvancedApp(locale: locale));
     return;
   }
 
-  final localAppData = Platform.environment['LOCALAPPDATA'];
   runApp(
     RelinkApp(
+      locale: locale,
       connectOnStartup:
           Platform.isWindows &&
           arguments.contains('--startup') &&
@@ -28,6 +38,7 @@ void main(List<String> arguments) {
     ),
   );
   if (Platform.isWindows) {
+    unawaited(locale.syncWindow());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       try {

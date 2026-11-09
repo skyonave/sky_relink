@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../platform/windows/session_monitor.dart' show UdpMonitorPermission;
 import '../ui/relink_theme.dart';
 import 'session.dart';
@@ -53,8 +54,8 @@ class _SessionsPageState extends State<SessionsPage> {
           _udpSubscription = null;
           setState(() {
             _udpError = error is UdpMonitorPermission
-                ? 'UDP требует запуска от администратора.'
-                : 'Не удалось запустить наблюдение UDP.';
+                ? tr(TextId.udpAdministratorRequired)
+                : tr(TextId.udpMonitorStartFailed);
           });
         },
         cancelOnError: true,
@@ -128,16 +129,16 @@ class _SessionsPageState extends State<SessionsPage> {
           setState(() => _udpError = null);
           _tick();
         },
-        child: const Text('Повторить'),
+        child: Text(tr(TextId.retry)),
       ),
     ],
   );
 
   String _routeLabel(SessionRoute route) => switch (route) {
     SessionRoute.relink => 'Relink',
-    SessionRoute.direct => 'Напрямую',
-    SessionRoute.local => 'Локально',
-    SessionRoute.unknown => 'Не определён',
+    SessionRoute.direct => tr(TextId.directRoute),
+    SessionRoute.local => tr(TextId.localRoute),
+    SessionRoute.unknown => tr(TextId.unknownRoute),
   };
 
   @override
@@ -164,14 +165,14 @@ class _SessionsPageState extends State<SessionsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Сессии · ${sessions.length}',
+          tr(TextId.sessionCount, [sessions.length]),
           style: const TextStyle(fontSize: 24),
         ),
         const SizedBox(height: 12),
         TextField(
           onChanged: (value) => setState(() => _query = value),
           style: controlTextStyle,
-          decoration: const InputDecoration(hintText: 'Процесс, PID или IP'),
+          decoration: InputDecoration(hintText: tr(TextId.sessionSearch)),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -180,7 +181,9 @@ class _SessionsPageState extends State<SessionsPage> {
           children: [
             for (final protocol in [null, ...SessionProtocol.values])
               ChoiceChip(
-                label: Text(protocol?.name.toUpperCase() ?? 'Все протоколы'),
+                label: Text(
+                  protocol?.name.toUpperCase() ?? tr(TextId.allProtocols),
+                ),
                 selected: _protocol == protocol,
                 onSelected: (_) => setState(() => _protocol = protocol),
               ),
@@ -197,16 +200,19 @@ class _SessionsPageState extends State<SessionsPage> {
         if (widget.routedSessions == null && _udpError != null)
           _udpErrorRow(_udpError!),
         if (_failed && widget.routedSessions == null)
-          const Text(
-            'Не удалось обновить TCP-сессии',
-            style: TextStyle(color: accent),
+          Text(
+            tr(TextId.tcpSessionsRefreshFailed),
+            style: const TextStyle(color: accent),
           )
         else if (!_hasResult &&
             widget.routedSessions == null &&
             sessions.isEmpty)
-          const Text('Читаем сессии…', style: TextStyle(color: muted))
+          Text(tr(TextId.readingSessions), style: const TextStyle(color: muted))
         else if (sessions.isEmpty)
-          const Text('Нет подходящих сессий', style: TextStyle(color: muted)),
+          Text(
+            tr(TextId.noMatchingSessions),
+            style: const TextStyle(color: muted),
+          ),
         if (sessions.isNotEmpty)
           Panel(
             child: SingleChildScrollView(
@@ -214,13 +220,13 @@ class _SessionsPageState extends State<SessionsPage> {
               child: DataTable(
                 horizontalMargin: 12,
                 columnSpacing: 20,
-                columns: const [
-                  DataColumn(label: Text('Процесс')),
-                  DataColumn(label: Text('PID'), numeric: true),
-                  DataColumn(label: Text('Протокол')),
-                  DataColumn(label: Text('Источник')),
-                  DataColumn(label: Text('Назначение')),
-                  DataColumn(label: Text('Маршрут')),
+                columns: [
+                  DataColumn(label: Text(tr(TextId.process))),
+                  const DataColumn(label: const Text('PID'), numeric: true),
+                  DataColumn(label: Text(tr(TextId.protocol))),
+                  DataColumn(label: Text(tr(TextId.source))),
+                  DataColumn(label: Text(tr(TextId.destination))),
+                  DataColumn(label: Text(tr(TextId.route))),
                 ],
                 rows: [
                   for (final row in sessions.take(200))
@@ -229,7 +235,7 @@ class _SessionsPageState extends State<SessionsPage> {
                         DataCell(
                           Tooltip(
                             message: row.processPath.isEmpty
-                                ? 'Путь недоступен'
+                                ? tr(TextId.pathUnavailable)
                                 : row.processPath,
                             child: Text(
                               row.processName.isEmpty ? '—' : row.processName,
@@ -258,7 +264,7 @@ class _SessionsPageState extends State<SessionsPage> {
           ),
         if (sessions.length > 200)
           Text(
-            'Показано 200 из ${sessions.length}',
+            tr(TextId.sessionLimit, [sessions.length]),
             style: const TextStyle(color: muted),
           ),
       ],

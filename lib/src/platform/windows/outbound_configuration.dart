@@ -1,3 +1,5 @@
+import '../../localization/relink_strings.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,7 +30,7 @@ bool supportsProxyProfile(Profile? profile) =>
       uri.hasQuery ||
       uri.hasFragment ||
       uri.path.isNotEmpty) {
-    throw const TunnelError('Некорректный адрес подключения.');
+    throw TunnelError(tr(TextId.invalidEndpoint));
   }
   return (host: uri.host, port: uri.port);
 }
@@ -40,9 +42,7 @@ String _required(
 }) {
   final value = values[key];
   if (value == null || (!allowEmpty && value.isEmpty)) {
-    throw TunnelError(
-      'В профиле отсутствует параметр $key. Обновите подписку.',
-    );
+    throw TunnelError(tr(TextId.missingProfileOption, [key]));
   }
   return value;
 }
@@ -84,7 +84,7 @@ Map<String, Object?> buildProxyOutbound(
   String? naiveSocksPassword,
 }) {
   if (!supportsProxyProfile(profile)) {
-    throw const TunnelError('Этот протокол пока не поддерживается.');
+    throw TunnelError(tr(TextId.protocolUnsupported));
   }
   final endpoint = profileEndpoint(profile);
   final id = profile.protocolId!, s = profile.settings, k = profile.credentials;
@@ -92,7 +92,7 @@ Map<String, Object?> buildProxyOutbound(
     if (naiveSocksPort == null ||
         naiveSocksUsername == null ||
         naiveSocksPassword == null) {
-      throw const TunnelError('Не подготовлен компонент NaiveProxy.');
+      throw TunnelError(tr(TextId.naiveNotPrepared));
     }
     return {
       'name': 'Relink',
@@ -116,7 +116,7 @@ Map<String, Object?> buildProxyOutbound(
     for (final key in options.keys) {
       if (!allowed.contains(key)) {
         throw TunnelError(
-          'Параметр $key протокола ${profile.protocol} не поддерживается этой версией Relink.',
+          tr(TextId.protocolOptionUnsupported, [key, profile.protocol]),
         );
       }
     }
@@ -130,7 +130,7 @@ Map<String, Object?> buildProxyOutbound(
         'WebSocket' => 'ws',
         'gRPC' => 'grpc',
         'XHTTP' => 'xhttp',
-        _ => throw TunnelError('Транспорт $transport не поддерживается.'),
+        _ => throw TunnelError(tr(TextId.transportUnsupported, [transport])),
       };
       out.addAll({
         'uuid': _required(k, 'uuid'),
@@ -196,8 +196,7 @@ Map<String, Object?> buildProxyOutbound(
           .toList();
     }
     if (security == 'REALITY') {
-      if (id != 'vless')
-        throw const TunnelError('REALITY поддерживается для VLESS.');
+      if (id != 'vless') throw TunnelError(tr(TextId.realityRequiresVless));
       out['reality-opts'] = {
         'public-key': _required(k, 'publicKey'),
         'short-id': _required(k, 'shortId', allowEmpty: true),
@@ -205,7 +204,7 @@ Map<String, Object?> buildProxyOutbound(
       };
     }
   } else if (security != 'Built-in' && security != 'None') {
-    throw TunnelError('Маскировка $security не поддерживается.');
+    throw TunnelError(tr(TextId.securityUnsupported, [security]));
   }
   return out;
 }
@@ -223,7 +222,7 @@ Map<String, Object?> buildNaiveTransport(
   if (profile.protocolId != 'naive' ||
       !{'HTTP/2', 'HTTP/3'}.contains(transport) ||
       s['security'] != 'TLS') {
-    throw const TunnelError('Некорректная конфигурация NaiveProxy.');
+    throw TunnelError(tr(TextId.invalidNaiveConfiguration));
   }
   return {
     'log': {'level': 'warn', 'timestamp': true},

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../platform/windows/routing_settings_store.dart';
 import '../platform/windows/windows_startup.dart';
+import '../localization/relink_locale.dart';
+import '../ui/desktop_select.dart';
 import '../ui/relink_theme.dart';
 import 'startup_settings.dart';
 
@@ -10,12 +13,14 @@ class SettingsPage extends StatefulWidget {
     this.store = const RoutingSettingsStore(),
     this.startup,
     this.version,
+    this.locale,
     super.key,
   });
 
   final RoutingSettingsStore store;
   final WindowsStartup? startup;
   final String? version;
+  final RelinkLocale? locale;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -25,6 +30,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _strictRoute = true;
   bool _loaded = false, _saving = false;
   String? _error;
+  bool _savingLanguage = false, _languageError = false;
 
   @override
   void initState() {
@@ -44,7 +50,7 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Не удалось прочитать настройки.');
+        setState(() => _error = tr(TextId.settingsReadFailed));
       }
     }
   }
@@ -60,10 +66,24 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) setState(() => _strictRoute = value);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Не удалось сохранить настройку.');
+        setState(() => _error = tr(TextId.settingSaveFailed));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveLanguage(RelinkLocale locale, RelinkLanguage value) async {
+    setState(() {
+      _savingLanguage = true;
+      _languageError = false;
+    });
+    try {
+      await locale.select(value);
+    } catch (_) {
+      if (mounted) setState(() => _languageError = true);
+    } finally {
+      if (mounted) setState(() => _savingLanguage = false);
     }
   }
 
@@ -71,8 +91,35 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('Настройки', style: TextStyle(fontSize: 24)),
+      Text(tr(TextId.settings), style: const TextStyle(fontSize: 24)),
       const SizedBox(height: 12),
+      if (widget.locale case final locale?) ...[
+        Panel(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(child: Text(tr(TextId.language))),
+              DesktopSelect<RelinkLanguage>(
+                label: tr(TextId.language),
+                value: locale.language,
+                options: {
+                  for (final language in RelinkLanguage.values)
+                    language: language.label,
+                },
+                onChanged: _savingLanguage
+                    ? null
+                    : (value) => _saveLanguage(locale, value),
+              ),
+            ],
+          ),
+        ),
+        if (_languageError)
+          Text(
+            tr(TextId.languageSaveFailed),
+            style: const TextStyle(color: accent),
+          ),
+        const SizedBox(height: 12),
+      ],
       Panel(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -95,20 +142,19 @@ class _SettingsPageState extends State<SettingsPage> {
                         : null,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(child: Text('Строгая маршрутизация')),
+                  Expanded(child: Text(tr(TextId.strictRouting))),
                 ],
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Для прокси-подключений и режима «Правила» ограничивает DNS через другие адаптеры. '
-              'Может мешать работе OpenVPN и других VPN.',
-              style: TextStyle(color: muted),
+            Text(
+              tr(TextId.strictRoutingHelp) + tr(TextId.strictRoutingVpnWarning),
+              style: const TextStyle(color: muted),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Изменение применяется после переподключения.',
-              style: TextStyle(color: muted),
+            Text(
+              tr(TextId.reconnectToApply),
+              style: const TextStyle(color: muted),
             ),
           ],
         ),
@@ -119,7 +165,7 @@ class _SettingsPageState extends State<SettingsPage> {
         if (!_loaded)
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _load, child: const Text('Повторить')),
+            child: TextButton(onPressed: _load, child: Text(tr(TextId.retry))),
           ),
       ],
       if (widget.startup case final startup?) ...[

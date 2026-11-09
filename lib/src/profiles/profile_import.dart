@@ -1,3 +1,5 @@
+import '../localization/relink_strings.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -43,7 +45,7 @@ Future<List<Profile>> importProfiles(
     );
   }
   if (installationId == null) {
-    throw const ProfileImportError('Не удалось сохранить ID устройства.');
+    throw ProfileImportError(tr(TextId.deviceIdSaveFailed));
   }
   final installation = await installationId();
   final hostname = Platform.localHostname;
@@ -64,19 +66,17 @@ Future<List<Profile>> importProfiles(
     );
     final response = await request.close().timeout(const Duration(seconds: 90));
     if (response.statusCode == 405 || response.statusCode == 401) {
-      throw const ProfileImportError(
-        'Для подписки нужна Sky UI 1.1.0 или новее.',
-      );
+      throw ProfileImportError(tr(TextId.subscriptionVersionRequired));
     }
     if (response.statusCode == 404)
-      throw const ProfileImportError('Подписка не найдена.');
+      throw ProfileImportError(tr(TextId.subscriptionNotFound));
     if (response.statusCode != 200) {
-      throw ProfileImportError('Сервер вернул HTTP ${response.statusCode}.');
+      throw ProfileImportError(
+        tr(TextId.subscriptionHttpError, [response.statusCode]),
+      );
     }
     if (response.headers.contentType?.mimeType != relinkMediaType) {
-      throw const ProfileImportError(
-        'На сервере нужна версия Sky UI с поддержкой Relink.',
-      );
+      throw ProfileImportError(tr(TextId.subscriptionRelinkRequired));
     }
     final bytes = <int>[];
     await for (final chunk in response.timeout(const Duration(seconds: 10))) {

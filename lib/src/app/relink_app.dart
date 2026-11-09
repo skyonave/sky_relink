@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../localization/relink_strings.dart';
 import '../connection/connection_page.dart';
 import '../advanced/advanced_state.dart';
 import '../connection/relink_log.dart';
@@ -20,6 +22,7 @@ import '../profiles/profiles_page.dart';
 
 import '../ui/relink_theme.dart';
 import '../ui/window_header.dart';
+import '../localization/relink_locale.dart';
 import 'preview_profiles.dart';
 
 typedef _TunnelResolver = TunnelRuntime? Function(
@@ -36,6 +39,7 @@ class RelinkApp extends StatelessWidget {
     this.profileStore,
     this.modeStore,
     this.connectOnStartup = false,
+    this.locale,
     super.key,
   });
 
@@ -44,18 +48,31 @@ class RelinkApp extends StatelessWidget {
   final ProfileStore? profileStore;
   final ConnectionModeStore? modeStore;
   final bool connectOnStartup;
+  final RelinkLocale? locale;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => switch (locale) {
+    final preference? => ListenableBuilder(
+      listenable: preference,
+      builder: (_, _) => _app(),
+    ),
+    null => _app(),
+  };
+
+  Widget _app() => MaterialApp(
     title: 'Sky Relink',
     debugShowCheckedModeBanner: false,
     theme: relinkTheme(),
+    locale: Locale(locale?.language.code ?? 'ru'),
+    supportedLocales: const [Locale('ru'), Locale('en')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     home: _ClientWindow(
       tunnelResolver,
       routingResolver,
       profileStore,
       modeStore,
       connectOnStartup,
+      locale,
     ),
   );
 }
@@ -67,6 +84,7 @@ class _ClientWindow extends StatefulWidget {
     this.profileStore,
     this.modeStore,
     this.connectOnStartup,
+    this.locale,
   );
 
   final _TunnelResolver tunnelResolver;
@@ -74,6 +92,7 @@ class _ClientWindow extends StatefulWidget {
   final ProfileStore? profileStore;
   final ConnectionModeStore? modeStore;
   final bool connectOnStartup;
+  final RelinkLocale? locale;
 
   @override
   State<_ClientWindow> createState() => _ClientWindowState();
@@ -153,9 +172,13 @@ class _ClientWindowState extends State<_ClientWindow> {
     super.initState();
     if (Platform.isWindows) unawaited(_loadBuildVersion());
     _appLogs.add(
-      RelinkLog.now(LogSource.relink, LogLevel.info, 'Relink запущен'),
+      RelinkLog.now(LogSource.relink, LogLevel.info, tr(TextId.appStarted)),
     );
     _window.setMethodCallHandler((call) async {
+      if (call.method == 'languageChanged') {
+        widget.locale?.accept(call.arguments);
+        return;
+      }
       if (call.method == 'refreshAdvancedSessions') {
         await _refreshRoutedSessions();
         return;
@@ -194,10 +217,7 @@ class _ClientWindowState extends State<_ClientWindow> {
       if (mounted) setState(() => _mode = mode);
       return true;
     } catch (_) {
-      _showError(
-        const TunnelError('Не удалось прочитать последний режим работы.'),
-        '',
-      );
+      _showError(TunnelError(tr(TextId.modeReadFailed)), '');
       return false;
     } finally {
       if (mounted) setState(() => _loadingMode = false);
@@ -210,10 +230,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     _pendingModeSave = _pendingModeSave
         .then((_) => store.save(mode))
         .catchError((Object error, StackTrace stack) {
-          _showError(
-            const TunnelError('Не удалось сохранить режим работы.'),
-            '',
-          );
+          _showError(TunnelError(tr(TextId.modeSaveFailed)), '');
         });
   }
 
@@ -239,10 +256,7 @@ class _ClientWindowState extends State<_ClientWindow> {
       });
       return savedSelection != null;
     } catch (_) {
-      _showError(
-        const TunnelError('Не удалось прочитать сохранённые профили.'),
-        '',
-      );
+      _showError(TunnelError(tr(TextId.profilesReadFailed)), '');
       return false;
     } finally {
       if (mounted) setState(() => _loadingProfiles = false);
@@ -256,10 +270,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     _pendingSave = _pendingSave.then((_) => store.save(snapshot)).catchError((
       Object _,
     ) {
-      _showError(
-        const TunnelError('Не удалось сохранить профили на диск.'),
-        '',
-      );
+      _showError(TunnelError(tr(TextId.profilesSaveFailed)), '');
     });
   }
 
@@ -271,10 +282,7 @@ class _ClientWindowState extends State<_ClientWindow> {
       await _window.invokeMethod<void>('advanced');
       unawaited(_refreshLogs());
     } on PlatformException {
-      _showError(
-        const TunnelError('Не удалось открыть дополнительное окно.'),
-        '',
-      );
+      _showError(TunnelError(tr(TextId.advancedOpenFailed)), '');
     } on MissingPluginException {
       // The separate window is provided by the Windows runner.
     }
@@ -359,7 +367,7 @@ class _ClientWindowState extends State<_ClientWindow> {
   }
 
   void _onImported(List<Profile> profiles) {
-    _log('Профили импортированы (${profiles.length})');
+    _log(tr(TextId.profilesImported, [profiles.length]));
     _checkTimer?.cancel();
     setState(() {
       _profiles = mergeProfiles(_profiles, profiles);
@@ -405,9 +413,9 @@ class _ClientWindowState extends State<_ClientWindow> {
         }
         _error = null;
       });
-      _log('Профиль удалён');
+      _log(tr(TextId.profileRemoved));
     } catch (_) {
-      _showError(const TunnelError('Не удалось удалить профиль с диска.'), '');
+      _showError(TunnelError(tr(TextId.profileRemoveFailed)), '');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -424,18 +432,16 @@ class _ClientWindowState extends State<_ClientWindow> {
               context: context,
               barrierDismissible: false,
               builder: (context) => AlertDialog(
-                title: const Text('Установить движок?'),
-                content: const Text(
-                  'Для этого подключения нужно установить компоненты Relink.',
-                ),
+                title: Text(tr(TextId.installEngineTitle)),
+                content: Text(tr(TextId.installEnginePrompt)),
                 actions: [
                   OutlinedButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Отмена'),
+                    child: Text(tr(TextId.cancel)),
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Установить'),
+                    child: Text(tr(TextId.install)),
                   ),
                 ],
               ),
@@ -444,14 +450,14 @@ class _ClientWindowState extends State<_ClientWindow> {
     if (!install || !mounted) return false;
     setState(() {
       _installStage = updating
-          ? 'Обновление компонентов'
-          : 'Установка компонентов';
+          ? tr(TextId.updatingComponents)
+          : tr(TextId.installingComponents);
       _installProgress = 0;
     });
     _log(
       updating
-          ? 'Обновление компонентов начато'
-          : 'Установка компонентов начата',
+          ? tr(TextId.componentUpdateStarted)
+          : tr(TextId.componentInstallStarted),
     );
     try {
       await runtime.install(
@@ -477,7 +483,7 @@ class _ClientWindowState extends State<_ClientWindow> {
   void _showError(Object error, String fallback) {
     final message = switch (error) {
       TunnelError(:final message) => message,
-      FormatException() => 'Конфигурация подключения неполная или содержит неподдерживаемые параметры.',
+      FormatException() => tr(TextId.invalidConfiguration),
       _ => '$fallback (${error.runtimeType})',
     };
     if (!mounted) return;
@@ -487,10 +493,10 @@ class _ClientWindowState extends State<_ClientWindow> {
 
   Future<void> _startTunnel(TunnelRuntime runtime, Profile profile) async {
     setState(() => _connecting = runtime);
-    _log('Запуск туннеля');
+    _log(tr(TextId.startingTunnel));
     await runtime.connect(profile);
     _tunnel = runtime;
-    _log('Туннель подключён');
+    _log(tr(TextId.tunnelConnected));
     _trafficTimer = Timer.periodic(
       const Duration(seconds: 1),
       (_) => _readTraffic(runtime),
@@ -499,13 +505,13 @@ class _ClientWindowState extends State<_ClientWindow> {
   }
 
   Future<void> _stopTunnel(TunnelRuntime runtime) async {
-    _log('Остановка туннеля');
+    _log(tr(TextId.stoppingTunnel));
     await runtime.disconnect();
     _trafficTimer?.cancel();
     _tunnel = null;
     _routedSessions = [];
     _traffic = null;
-    _log('Туннель отключён');
+    _log(tr(TextId.tunnelDisconnected));
   }
 
   Future<void> _runTunnelOperation(Future<void> Function() action) async {
@@ -516,12 +522,10 @@ class _ClientWindowState extends State<_ClientWindow> {
     try {
       await action();
     } catch (error) {
-      if (_cancellingConnection &&
-          error is TunnelError &&
-          error.message == 'Подключение отменено.') {
-        _log('Подключение отменено');
+      if (_cancellingConnection && error is TunnelError && error.cancelled) {
+        _log(tr(TextId.connectionCancelled));
       } else {
-        _showError(error, 'Не удалось изменить состояние туннеля');
+        _showError(error, tr(TextId.tunnelChangeFailed));
       }
     } finally {
       unawaited(_refreshLogs(_tunnel ?? _connecting));
@@ -573,7 +577,7 @@ class _ClientWindowState extends State<_ClientWindow> {
 
       final next = _resolveRuntime(profile, mode);
       if (next == null) {
-        throw const TunnelError('Этот режим недоступен для профиля.');
+        throw TunnelError(tr(TextId.modeUnavailable));
       }
       if (!await _ensureEngine(next) || !mounted) return;
       if (active != null) await _stopTunnel(active);
@@ -590,13 +594,11 @@ class _ClientWindowState extends State<_ClientWindow> {
           _cancellingConnection = false;
           await _startTunnel(restore, profile);
         } catch (restoreError) {
-          _showError(error, 'Не удалось переключить режим');
-          _showError(restoreError, 'Не удалось восстановить туннель');
-          throw const TunnelError(
-            'Не удалось переключить режим и восстановить прежнее подключение. Подробности в «Логах».',
-          );
+          _showError(error, tr(TextId.modeChangeFailed));
+          _showError(restoreError, tr(TextId.tunnelRestoreFailed));
+          throw TunnelError(tr(TextId.modeAndRestoreFailed));
         }
-        _showError(error, 'Не удалось переключить режим');
+        _showError(error, tr(TextId.modeChangeFailed));
       }
     });
   }
@@ -616,7 +618,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     final active = _tunnel;
     final runtime = active ?? _resolveRuntime(profile, _mode);
     if (runtime == null) {
-      setState(() => _error = 'Этот профиль пока недоступен на Windows.');
+      setState(() => _error = tr(TextId.profileUnavailable));
       return;
     }
     await _runTunnelOperation(() async {
@@ -627,9 +629,7 @@ class _ClientWindowState extends State<_ClientWindow> {
             ? await runtime.installState() == EngineInstallState.installed
             : await _ensureEngine(runtime);
         if (automatic && !ready) {
-          throw const TunnelError(
-            'Автоподключение пропущено. Нажмите «Подключить», чтобы подготовить движок.',
-          );
+          throw TunnelError(tr(TextId.startupConnectSkipped));
         }
         if (ready && mounted) await _startTunnel(runtime, profile);
       }
@@ -643,7 +643,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     try {
       await runtime.cancelConnect();
     } catch (error) {
-      _showError(error, 'Не удалось отменить подключение');
+      _showError(error, tr(TextId.cancelConnectFailed));
     }
   }
 
@@ -655,13 +655,10 @@ class _ClientWindowState extends State<_ClientWindow> {
       if (mounted && _tunnel == runtime) setState(() => _traffic = traffic);
     } catch (error) {
       if (mounted && _tunnel == runtime && !_busy) {
-        _log(
-          'Служба туннеля остановилась. Восстанавливаю сеть.',
-          LogLevel.warning,
-        );
+        _log(tr(TextId.tunnelStoppedRecovery), LogLevel.warning);
         await _toggleConnection();
         if (_tunnel == null && _error == null) {
-          _showError(error, 'Туннель потерял связь');
+          _showError(error, tr(TextId.tunnelLost));
         }
       }
     } finally {
@@ -682,10 +679,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     }
     final runtime = _tunnel ?? _resolveRuntime(profile, _mode);
     if (runtime == null) {
-      _showError(
-        const TunnelError('Проверка этого профиля пока недоступна на Windows.'),
-        '',
-      );
+      _showError(TunnelError(tr(TextId.profileCheckUnavailable)), '');
       return;
     }
     setState(() {
@@ -696,12 +690,12 @@ class _ClientWindowState extends State<_ClientWindow> {
     });
     try {
       if (_tunnel == null && !await _ensureEngine(runtime)) return;
-      _log('Проверка подключения начата');
+      _log(tr(TextId.checkStarted));
       _handshakeMs = await runtime.check(profile, connected: _tunnel != null);
       _check = ConnectionCheck.passed;
-      _log('Проверка завершена');
+      _log(tr(TextId.checkFinished));
     } catch (error) {
-      _showError(error, 'Не удалось проверить подключение');
+      _showError(error, tr(TextId.checkFailed));
     } finally {
       unawaited(_refreshLogs(runtime));
       if (mounted)
@@ -745,7 +739,7 @@ class _ClientWindowState extends State<_ClientWindow> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _SectionButton(
-                          label: 'Подключение',
+                          label: tr(TextId.connection),
                           icon: Icons.power_settings_new,
                           selected: _section == _Section.connection,
                           onPressed: () =>
@@ -753,7 +747,7 @@ class _ClientWindowState extends State<_ClientWindow> {
                         ),
                         const SizedBox(width: 6),
                         _SectionButton(
-                          label: 'Профили',
+                          label: tr(TextId.profiles),
                           icon: Icons.dns_outlined,
                           selected: _section == _Section.profiles,
                           onPressed: _openProfiles,
@@ -761,7 +755,7 @@ class _ClientWindowState extends State<_ClientWindow> {
                         if (Platform.isWindows) ...[
                           const SizedBox(width: 6),
                           _SectionButton(
-                            label: 'Дополнительно',
+                            label: tr(TextId.advanced),
                             icon: Icons.more_horiz,
                             selected: false,
                             onPressed: _openAdvanced,

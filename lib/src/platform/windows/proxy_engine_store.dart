@@ -1,3 +1,5 @@
+import '../../localization/relink_strings.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,16 +28,14 @@ final class ProxyEngineStore {
   Future<Map<String, String>> _manifest() async {
     final file = File('${_bundle.path}\\manifest.json');
     if (!await file.exists() || await file.length() > 8192) {
-      throw const TunnelError(
-        'В сборке отсутствует пакет компонентов подключения.',
-      );
+      throw TunnelError(tr(TextId.componentsMissing));
     }
     final source = jsonDecode(await file.readAsString()) as Map;
     final hashes = <String, String>{};
     for (final name in _required) {
       final digest = source[name];
       if (digest is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)) {
-        throw const TunnelError('Пакет компонентов подключения неполный.');
+        throw TunnelError(tr(TextId.componentsIncomplete));
       }
       hashes[name] = digest;
     }
@@ -64,25 +64,21 @@ final class ProxyEngineStore {
       if (!await file.exists() ||
           (await sha256.bind(file.openRead()).first).toString() !=
               entry.value) {
-        throw const TunnelError(
-          'Проверка компонентов подключения не прошла. Установите их заново.',
-        );
+        throw TunnelError(tr(TextId.componentCheckFailed));
       }
     }
   }
 
   Future<void> install({InstallProgress? onProgress}) async {
     final hashes = await _manifest();
-    onProgress?.call('Проверка компонентов', 0.1);
+    onProgress?.call(tr(TextId.checkingComponents), 0.1);
     for (final entry in hashes.entries) {
       final file = File('${_bundle.path}\\${entry.key}');
       if (!await file.exists() ||
           await file.length() > 256 * 1024 * 1024 ||
           (await sha256.bind(file.openRead()).first).toString() !=
               entry.value) {
-        throw const TunnelError(
-          'Контрольная сумма компонента подключения не совпала.',
-        );
+        throw TunnelError(tr(TextId.componentChecksumMismatch));
       }
     }
     final type = await FileSystemEntity.type(
@@ -91,7 +87,7 @@ final class ProxyEngineStore {
     );
     if (type != FileSystemEntityType.directory &&
         type != FileSystemEntityType.notFound) {
-      throw const TunnelError('Небезопасный путь к компонентам подключения.');
+      throw TunnelError(tr(TextId.unsafeComponentsPath));
     }
     await directory.create();
     final system = Platform.environment['SystemRoot'];
@@ -103,33 +99,29 @@ final class ProxyEngineStore {
       '*S-1-5-32-544:(OI)(CI)F',
     ]);
     if (acl.exitCode != 0)
-      throw const TunnelError('Не удалось защитить папку компонентов Relink.');
+      throw TunnelError(tr(TextId.componentsDirectoryProtectionFailed));
     final marker = File('${directory.path}\\installed.json');
     if (await marker.exists()) await marker.delete();
     for (final (index, entry) in hashes.entries.indexed) {
       onProgress?.call(
-        'Копирование компонентов',
+        tr(TextId.copyingComponents),
         0.2 + 0.65 * index / hashes.length,
       );
       final path = '${directory.path}\\${entry.key}';
       if (await FileSystemEntity.type(path, followLinks: false) ==
           FileSystemEntityType.link) {
-        throw const TunnelError('Небезопасный путь к файлу компонента.');
+        throw TunnelError(tr(TextId.unsafeComponentFilePath));
       }
       await File('${_bundle.path}\\${entry.key}').copy(path);
     }
     await verify();
     final checked = await Process.run(mihomo.path, ['-v']);
     if (checked.exitCode != 0)
-      throw const TunnelError(
-        'Windows не смогла запустить компонент подключения.',
-      );
+      throw TunnelError(tr(TextId.componentStartFailed));
     if (naive && (await Process.run(singBox.path, ['version'])).exitCode != 0) {
-      throw const TunnelError(
-        'Windows не смогла запустить компонент NaiveProxy.',
-      );
+      throw TunnelError(tr(TextId.naiveComponentStartFailed));
     }
     await marker.writeAsString(jsonEncode(hashes), flush: true);
-    onProgress?.call('Компоненты установлены', 1);
+    onProgress?.call(tr(TextId.componentsInstalled), 1);
   }
 }

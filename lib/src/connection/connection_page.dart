@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../profiles/profile.dart';
 
 import '../ui/desktop_select.dart';
@@ -80,12 +81,12 @@ class ConnectionPage extends StatelessWidget {
                     child: Text(
                       installStage ??
                           (busy
-                              ? 'Подождите…'
+                              ? tr(TextId.pleaseWait)
                               : connected
-                              ? 'Подключено'
+                              ? tr(TextId.connected)
                               : direct
-                              ? 'Без VPN'
-                              : 'Не подключено'),
+                              ? tr(TextId.withoutVpn)
+                              : tr(TextId.disconnected)),
                       style: const TextStyle(fontSize: 24),
                     ),
                   ),
@@ -96,7 +97,7 @@ class ConnectionPage extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Tooltip(
-                      message: profile?.endpoint ?? 'Выбрать профиль',
+                      message: profile?.endpoint ?? tr(TextId.chooseProfile),
                       child: TextButton(
                         onPressed: busy ? null : onChooseProfile,
                         style: TextButton.styleFrom(
@@ -115,7 +116,7 @@ class ConnectionPage extends StatelessWidget {
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
-                                profile?.name ?? 'Выбрать профиль',
+                                profile?.name ?? tr(TextId.chooseProfile),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -135,7 +136,7 @@ class ConnectionPage extends StatelessWidget {
                     maintainAnimation: true,
                     maintainState: true,
                     child: DesktopSelect<ConnectionMode>(
-                      label: 'Режим работы',
+                      label: tr(TextId.connectionMode),
                       value: mode,
                       width: 120,
                       options: {
@@ -154,11 +155,11 @@ class ConnectionPage extends StatelessWidget {
               ],
               if (connected) ...[
                 if (traffic?.recovering == true)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
                     child: Text(
-                      'Восстанавливаем связь',
-                      style: TextStyle(fontSize: 14, color: accent),
+                      tr(TextId.recoveringConnection),
+                      style: const TextStyle(fontSize: 14, color: accent),
                     ),
                   ),
                 const SizedBox(height: 12),
@@ -166,13 +167,16 @@ class ConnectionPage extends StatelessWidget {
                 const SizedBox(height: 11),
                 Row(
                   children: [
-                    _Metric(label: 'Пинг', value: demo ? '42 ms' : '—'),
                     _Metric(
-                      label: 'Получено',
+                      label: tr(TextId.ping),
+                      value: demo ? '42 ms' : '—',
+                    ),
+                    _Metric(
+                      label: tr(TextId.received),
                       value: demo ? '12.4 MB' : _bytes(traffic?.received),
                     ),
                     _Metric(
-                      label: 'Отправлено',
+                      label: tr(TextId.sent),
                       value: demo ? '1.8 MB' : _bytes(traffic?.sent),
                     ),
                   ],
@@ -188,20 +192,20 @@ class ConnectionPage extends StatelessWidget {
                       child: connecting
                           ? OutlinedButton(
                               onPressed: onCancelConnection,
-                              child: const Text('Отмена'),
+                              child: Text(tr(TextId.cancel)),
                             )
                           : connected
                           ? OutlinedButton(
                               onPressed: busy || direct || profile == null
                                   ? null
                                   : onToggleConnection,
-                              child: const Text('Отключить'),
+                              child: Text(tr(TextId.disconnect)),
                             )
                           : FilledButton(
                               onPressed: busy || direct || profile == null
                                   ? null
                                   : onToggleConnection,
-                              child: const Text('Подключить'),
+                              child: Text(tr(TextId.connect)),
                             ),
                     ),
                     const SizedBox(width: 8),
@@ -216,8 +220,8 @@ class ConnectionPage extends StatelessWidget {
                             : null,
                         child: Text(
                           check == ConnectionCheck.running
-                              ? 'Проверка…'
-                              : 'Проверить',
+                              ? tr(TextId.checking)
+                              : tr(TextId.check),
                         ),
                       ),
                     ),
@@ -240,8 +244,8 @@ class ConnectionPage extends StatelessWidget {
         if (check == ConnectionCheck.passed) ...[
           const SizedBox(height: 16),
           if (demo)
-            const Panel(
-              padding: EdgeInsets.all(14),
+            Panel(
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -249,24 +253,24 @@ class ConnectionPage extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Проверка профиля',
-                          style: TextStyle(fontSize: 17),
+                          tr(TextId.profileCheck),
+                          style: const TextStyle(fontSize: 17),
                         ),
                       ),
                       Text(
-                        'Узел доступен',
-                        style: TextStyle(fontSize: 14, color: success),
+                        tr(TextId.serverReachable),
+                        style: const TextStyle(fontSize: 14, color: success),
                       ),
                     ],
                   ),
-                  SizedBox(height: 11),
-                  Divider(),
-                  SizedBox(height: 11),
+                  const SizedBox(height: 11),
+                  const Divider(),
+                  const SizedBox(height: 11),
                   Row(
                     children: [
-                      _Metric(label: 'Задержка', value: '37 ms'),
-                      _Metric(label: 'Загрузка', value: '124 Mbps'),
-                      _Metric(label: 'Отдача', value: '38 Mbps'),
+                      _Metric(label: tr(TextId.latency), value: '37 ms'),
+                      _Metric(label: tr(TextId.download), value: '124 Mbps'),
+                      _Metric(label: tr(TextId.upload), value: '38 Mbps'),
                     ],
                   ),
                 ],
@@ -277,8 +281,8 @@ class ConnectionPage extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               child: Text(
                 handshakeMs != null
-                    ? 'Рукопожатие подтверждено · $handshakeMs ms'
-                    : 'Туннель отвечает на запрос состояния',
+                    ? tr(TextId.handshakeWithLatency, [handshakeMs])
+                    : tr(TextId.tunnelResponding),
                 style: const TextStyle(color: success),
               ),
             ),

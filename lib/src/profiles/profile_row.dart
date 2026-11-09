@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../ui/relink_theme.dart';
 import 'profile.dart';
 
@@ -94,7 +95,7 @@ class ProfileRow extends StatelessWidget {
               padding: const EdgeInsets.only(right: 6),
               child: IconButton(
                 onPressed: onDelete,
-                tooltip: 'Удалить ${profile.name}',
+                tooltip: tr(TextId.removeNamedProfile, [profile.name]),
                 iconSize: 17,
                 constraints: const BoxConstraints.tightFor(
                   width: 36,

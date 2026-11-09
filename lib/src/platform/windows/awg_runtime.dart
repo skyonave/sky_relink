@@ -1,3 +1,5 @@
+import '../../localization/relink_strings.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
@@ -67,9 +69,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
 
   void _requireAdministrator() {
     if (_admin() == 0) {
-      throw const TunnelError(
-        'Закройте Relink через трей и запустите от имени администратора.',
-      );
+      throw TunnelError(tr(TextId.runAsAdministrator));
     }
   }
 
@@ -88,29 +88,27 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
   @override
   Future<void> install({InstallProgress? onProgress}) async {
     _requireAdministrator();
-    onProgress?.call('Проверка файлов', 0.15);
+    onProgress?.call(tr(TextId.checkingFiles), 0.15);
     final appDirectory = File(Platform.resolvedExecutable).parent.path;
     final bundle = Directory('$appDirectory\\engines\\amneziawg');
     final manifest = File('${bundle.path}\\manifest.json');
     if (!await manifest.exists()) {
-      throw const TunnelError(
-        'В этой сборке Relink нет пакета движка для Windows.',
-      );
+      throw TunnelError(tr(TextId.enginePackageMissing));
     }
     final hashes = jsonDecode(await manifest.readAsString()) as Map;
     final files = <String, List<int>>{};
     for (final name in _runtimeFiles) {
       final file = File('${bundle.path}\\$name');
       if (!await file.exists() || await file.length() > 32 * 1024 * 1024) {
-        throw const TunnelError('Пакет движка неполный.');
+        throw TunnelError(tr(TextId.enginePackageIncomplete));
       }
       final bytes = await file.readAsBytes();
       if (sha256.convert(bytes).toString() != hashes[name]) {
-        throw const TunnelError('Контрольная сумма пакета движка не совпала.');
+        throw TunnelError(tr(TextId.engineChecksumMismatch));
       }
       files[name] = bytes;
     }
-    onProgress?.call('Копирование движка', 0.55);
+    onProgress?.call(tr(TextId.copyingEngine), 0.55);
     await _secureDirectory();
     await disconnect();
     if (await _ready.exists()) await _ready.delete();
@@ -118,17 +116,17 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       final file = File('${_directory.path}\\$name');
       if (await FileSystemEntity.type(file.path, followLinks: false) ==
           FileSystemEntityType.link) {
-        throw const TunnelError('Небезопасный путь к движку.');
+        throw TunnelError(tr(TextId.unsafeEnginePath));
       }
       await file.writeAsBytes(files[name]!, flush: true);
     }
-    onProgress?.call('Проверка библиотек', 0.9);
+    onProgress?.call(tr(TextId.checkingLibraries), 0.9);
     if ((await _run(_worker.path, ['--check'])).exitCode != 0) {
       await _worker.delete();
-      throw const TunnelError('Windows не смогла загрузить библиотеку движка.');
+      throw TunnelError(tr(TextId.engineLibraryLoadFailed));
     }
     await _ready.writeAsString('verified\n', flush: true);
-    onProgress?.call('Движок установлен', 1);
+    onProgress?.call(tr(TextId.engineInstalled), 1);
   }
 
   Future<void> _secureDirectory() async {
@@ -139,7 +137,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     if (type == FileSystemEntityType.notFound) await _directory.create();
     if (type != FileSystemEntityType.directory &&
         type != FileSystemEntityType.notFound) {
-      throw const TunnelError('Небезопасный путь к движку.');
+      throw TunnelError(tr(TextId.unsafeEnginePath));
     }
     final result = await _run('$_system\\icacls.exe', [
       _directory.path,
@@ -149,7 +147,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       '*S-1-5-32-544:(OI)(CI)F',
     ]);
     if (result.exitCode != 0) {
-      throw const TunnelError('Не удалось защитить папку движка.');
+      throw TunnelError(tr(TextId.engineDirectoryProtectionFailed));
     }
   }
 
@@ -168,10 +166,10 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
         .where((value) => value.type == InternetAddressType.IPv4)
         .firstOrNull;
     if (address == null) {
-      throw const TunnelError('Для этого туннеля нужен IPv4-адрес из профиля.');
+      throw TunnelError(tr(TextId.tunnelIpv4Required));
     }
     if (await installState() != EngineInstallState.installed)
-      throw const TunnelError('Движок нужно установить.');
+      throw TunnelError(tr(TextId.engineRequired));
     await _secureDirectory();
     await disconnect();
     var created = false;
@@ -191,16 +189,16 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       ]);
       _event(
         LogSource.windows,
-        'Регистрация службы (exit ${registered.exitCode})',
+        tr(TextId.serviceRegistrationResult, [registered.exitCode]),
       );
       if (registered.exitCode != 0) {
-        throw const TunnelError('Не удалось зарегистрировать службу туннеля.');
+        throw TunnelError(tr(TextId.tunnelServiceRegisterFailed));
       }
       created = true;
       if ((await _sc(['sidtype', _service, 'unrestricted'])).exitCode != 0) {
-        throw const TunnelError('Не удалось настроить права службы туннеля.');
+        throw TunnelError(tr(TextId.tunnelServicePermissionsFailed));
       }
-      if (_cancelRequested) throw const TunnelError('Подключение отменено.');
+      if (_cancelRequested) throw const TunnelError.cancelled();
       final startupTime = DateTime.now();
       final deadline = Stopwatch()..start();
       _connectionWanted = true;
@@ -210,23 +208,25 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
         'start',
         _service,
       ], timeout: _remaining(deadline));
-      _event(LogSource.windows, 'Запуск службы (exit ${started.exitCode})');
+      _event(
+        LogSource.windows,
+        tr(TextId.serviceStartResult, [started.exitCode]),
+      );
       if (started.exitCode != 0) {
         await _checkStartupFailure(startupTime);
-        throw const TunnelError('Не удалось запустить службу туннеля.');
+        throw TunnelError(tr(TextId.tunnelServiceStartFailed));
       }
       while (deadline.elapsed < _networkTimeout) {
         _requireConnectionWanted();
         final stats = await _statistics(timeout: _remaining(deadline));
         if (stats['last_handshake_time_sec'] case final int time
             when time > 0) {
-          _event(LogSource.amnezia, 'Рукопожатие подтверждено');
+          _event(LogSource.amnezia, tr(TextId.handshakeConfirmed));
           await _deleteTemporaryConfig();
           await _verifyTraffic(address).timeout(
             _remaining(deadline),
-            onTimeout: () => throw const TunnelError(
-              'Подключение не подтвердилось за 5 секунд.',
-            ),
+            onTimeout: () =>
+                throw TunnelError(tr(TextId.connectionConfirmationTimeout)),
           );
           _requireConnectionWanted();
           await _lease.writeAsString('connected', flush: true);
@@ -236,29 +236,25 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
           _healthClock
             ..reset()
             ..start();
-          _event(
-            LogSource.windows,
-            'Доступ в интернет через туннель подтверждён',
-          );
+          _event(LogSource.windows, tr(TextId.tunnelInternetConfirmed));
           return;
         }
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
       await _revokeLease();
       await _checkStartupFailure(startupTime);
-      throw const TunnelError('Подключение не подтвердилось за 5 секунд.');
+      throw TunnelError(tr(TextId.connectionConfirmationTimeout));
     } catch (error) {
       if (created) {
         try {
           await disconnect();
         } on TunnelError catch (error) {
           _event(LogSource.windows, error.message, LogLevel.error);
-          throw const TunnelError(
-            'Сбой подключения. Не удалось завершить откат сети. Откройте «Логи».',
-          );
+          throw TunnelError(tr(TextId.networkRollbackFailed));
         }
       }
-      if (!_cancelRequested) await _rememberNetworkFailure('Запуск', error);
+      if (!_cancelRequested)
+        await _rememberNetworkFailure(tr(TextId.startup), error);
       rethrow;
     } finally {
       if (!created) {
@@ -270,16 +266,15 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
 
   void _requireConnectionWanted() {
     if (!_connectionWanted || _cancelRequested) {
-      throw const TunnelError('Подключение отменено.');
+      throw const TunnelError.cancelled();
     }
   }
 
-  Duration _remaining(
-    Stopwatch clock, {
-    String message = 'Подключение не подтвердилось за 5 секунд.',
-  }) {
+  Duration _remaining(Stopwatch clock, {String? message}) {
     final remaining = _networkTimeout - clock.elapsed;
-    if (remaining <= Duration.zero) throw TunnelError(message);
+    if (remaining <= Duration.zero) {
+      throw TunnelError(message ?? tr(TextId.connectionConfirmationTimeout));
+    }
     return remaining;
   }
 
@@ -292,7 +287,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     } on FileSystemException catch (error) {
       _event(
         LogSource.windows,
-        'Не удалось отозвать network.lease (Windows error ${error.osError?.errorCode ?? '—'})',
+        tr(TextId.networkLeaseRevokeFailed, [error.osError?.errorCode ?? '—']),
         LogLevel.error,
       );
       // The service must still be stopped through SCM.
@@ -307,12 +302,12 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     } on FileSystemException catch (error) {
       _event(
         LogSource.windows,
-        'Не удалось удалить active.conf (Windows error ${error.osError?.errorCode ?? '—'})',
+        tr(TextId.temporaryConfigRemoveFailed, [
+          error.osError?.errorCode ?? '—',
+        ]),
         LogLevel.error,
       );
-      throw const TunnelError(
-        'Windows удерживает временный файл конфигурации. Откройте «Логи».',
-      );
+      throw TunnelError(tr(TextId.temporaryConfigLocked));
     }
   }
 
@@ -338,9 +333,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
             !entry.time.isBefore(started) &&
             entry.message.contains('Unable to create Wintun interface'),
       )) {
-        throw const TunnelError(
-          'Windows не смогла запустить адаптер Wintun. Подробности в «Логах».',
-        );
+        throw TunnelError(tr(TextId.wintunStartFailed));
       }
       if (logs.any(
         (entry) =>
@@ -350,9 +343,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
                   'tunnel IPv4 address did not become usable',
                 )),
       )) {
-        throw const TunnelError(
-          'Windows не подготовила IPv4-адрес туннеля. Подробности в «Логах».',
-        );
+        throw TunnelError(tr(TextId.tunnelIpv4SetupFailed));
       }
     } on FileSystemException {
       // Fall back to the service status when the engine log is unavailable.
@@ -364,7 +355,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     _requireAdministrator();
     await _revokeLease();
     final deadline = Stopwatch()..start();
-    const cleanupTimeout = 'Windows ещё завершает очистку туннеля.';
+    final cleanupTimeout = tr(TextId.cleanupInProgress);
     Duration remaining() => _remaining(deadline, message: cleanupTimeout);
     final result = await _sc(['qc', _service], timeout: remaining());
     final serviceExists = result.exitCode != 1060;
@@ -373,9 +364,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
             !result.stdout.toString().toLowerCase().contains(
               _command.toLowerCase(),
             ))) {
-      throw const TunnelError(
-        'Windows не подтвердила, что служба туннеля принадлежит Relink.',
-      );
+      throw TunnelError(tr(TextId.tunnelServiceOwnershipUnverified));
     }
     try {
       if (serviceExists) await _stopOwnedService(remaining);
@@ -391,11 +380,9 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
             '--cleanup',
           ], timeout: remaining());
           if (cleanup.exitCode != 0) {
-            throw const TunnelError(
-              'Windows не подтвердила удаление адаптера Relink.',
-            );
+            throw TunnelError(tr(TextId.adapterRemovalUnverified));
           }
-          _event(LogSource.windows, 'Удаление адаптера Relink подтверждено');
+          _event(LogSource.windows, tr(TextId.adapterRemoved));
         }
       } finally {
         await _discardTemporaryConfig();
@@ -410,11 +397,11 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       stopped = await _sc(['stop', _service], timeout: remaining());
     }
     if (![0, 1060, 1062].contains(stopped.exitCode)) {
-      throw const TunnelError('Не удалось остановить туннель.');
+      throw TunnelError(tr(TextId.tunnelStopFailed));
     }
     final deleted = await _sc(['delete', _service], timeout: remaining());
     if (![0, 1072, 1060].contains(deleted.exitCode)) {
-      throw const TunnelError('Не удалось удалить службу туннеля.');
+      throw TunnelError(tr(TextId.tunnelServiceRemoveFailed));
     }
     while ((await _sc(['query', _service], timeout: remaining())).exitCode !=
         1060) {
@@ -432,8 +419,8 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       return _markRecovering(error);
     }
     if (values['service_state'] case 0 || 1) {
-      const error = TunnelError('Служба туннеля остановилась.');
-      await _rememberNetworkFailure('Служба туннеля', error);
+      final error = TunnelError(tr(TextId.tunnelServiceStopped));
+      await _rememberNetworkFailure(tr(TextId.tunnelService), error);
       throw error;
     }
     try {
@@ -454,11 +441,11 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
         _healthClock.reset();
         if (_firstHealthFailure != null) {
           _firstHealthFailure = null;
-          _event(LogSource.windows, 'Связь через туннель подтверждена снова');
+          _event(LogSource.windows, tr(TextId.tunnelConnectionRestored));
         }
       } else if (!receivedData && !values.containsKey('rx_bytes')) {
         throw TunnelError(
-          'Контроллер туннеля не ответил (Windows error ${values['uapi_error'] ?? '—'}).',
+          tr(TextId.tunnelControllerTimeout, [values['uapi_error'] ?? '—']),
         );
       }
       return _lastTraffic;
@@ -473,10 +460,10 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       _firstHealthFailure = error;
       _event(
         LogSource.windows,
-        'Связь не подтверждена. Туннель остаётся включённым.',
+        tr(TextId.tunnelRemainsActive),
         LogLevel.warning,
       );
-      await _rememberNetworkFailure('Рабочий туннель', error);
+      await _rememberNetworkFailure(tr(TextId.runningTunnel), error);
     }
     return TunnelTraffic(
       _lastTraffic.received,
@@ -487,14 +474,12 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
 
   Future<void> _verifyTraffic(InternetAddress source) async {
     final tcp =
-        Future.wait([
-          _tryTcp(source, '1.1.1.1'),
-          _tryTcp(source, '9.9.9.9'),
-        ]).then((results) {
-          if (!results.contains(true)) {
-            throw const TunnelError('Через туннель нет доступа в интернет.');
-          }
-        });
+        Future.wait([_tryTcp(source, '1.1.1.1'), _tryTcp(source, '9.9.9.9')])
+            .then((results) {
+              if (!results.contains(true)) {
+                throw TunnelError(tr(TextId.noTunnelInternet));
+              }
+            });
     await Future.wait([tcp, _verifyDns()], eagerError: true);
   }
 
@@ -511,7 +496,10 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     } on SocketException catch (error) {
       _event(
         LogSource.windows,
-        'Проверка TCP через туннель ($destination:443), Windows error ${error.osError?.errorCode ?? '—'}',
+        tr(TextId.tunnelTcpProbeFailed, [
+          destination,
+          error.osError?.errorCode ?? '—',
+        ]),
         LogLevel.warning,
       );
     }
@@ -530,7 +518,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     } on TimeoutException {
       // A working TCP path alone does not confirm that Windows DNS works.
     }
-    throw const TunnelError('DNS перестал отвечать после запуска туннеля.');
+    throw TunnelError(tr(TextId.tunnelDnsFailed));
   }
 
   @override
@@ -538,16 +526,13 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     _requireAdministrator();
     if (connected) {
       final address = _tunnelAddress;
-      if (address == null) throw const TunnelError('Туннель уже остановлен.');
+      if (address == null) throw TunnelError(tr(TextId.tunnelAlreadyStopped));
       await _verifyTraffic(address);
-      _event(
-        LogSource.amnezia,
-        'Активный туннель отвечает на запрос состояния',
-      );
+      _event(LogSource.amnezia, tr(TextId.activeTunnelResponding));
       return null;
     }
     final configuration = fullTunnelConfiguration(profile.configuration!);
-    _event(LogSource.amnezia, 'Проверка UDP-рукопожатия без запуска TUN');
+    _event(LogSource.amnezia, tr(TextId.udpHandshakeCheck));
     final result = await _run(
       _worker.path,
       ['--probe'],
@@ -556,15 +541,15 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
     );
     final code = int.tryParse(result.stdout.toString().trim());
     if (result.exitCode == 0 && code != null && code > 0) {
-      _event(LogSource.amnezia, 'Рукопожатие подтверждено за $code ms');
+      _event(LogSource.amnezia, tr(TextId.handshakeCompletedIn, [code]));
       return code;
     }
     throw TunnelError(switch (code) {
-      -1 => 'Движок отклонил конфигурацию профиля.',
-      -2 => 'Не удалось разрешить адрес сервера.',
-      -3 => 'Не удалось открыть UDP-сокет для проверки.',
-      -4 => 'Сервер не подтвердил UDP-рукопожатие AmneziaWG.',
-      _ => 'Не удалось запустить проверку движка (exit ${result.exitCode}).',
+      -1 => tr(TextId.profileRejectedByEngine),
+      -2 => tr(TextId.serverAddressResolutionFailed),
+      -3 => tr(TextId.udpProbeSocketFailed),
+      -4 => tr(TextId.awgHandshakeFailed),
+      _ => tr(TextId.engineProbeFailed, [result.exitCode]),
     });
   }
 
@@ -646,7 +631,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
       return ProcessResult(process.pid, code[1] as int, await output, '');
     } on TimeoutException {
       process.kill();
-      throw const TunnelError('Windows не ответила на запрос к движку.');
+      throw TunnelError(tr(TextId.engineRequestTimeout));
     }
   }
 }

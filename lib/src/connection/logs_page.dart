@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../localization/relink_strings.dart';
 import '../ui/relink_theme.dart';
 import 'relink_log.dart';
 
@@ -37,14 +38,19 @@ class _LogsPageState extends State<LogsPage> {
       children: [
         Row(
           children: [
-            const Expanded(child: Text('Логи', style: TextStyle(fontSize: 24))),
+            Expanded(
+              child: Text(
+                tr(TextId.logs),
+                style: const TextStyle(fontSize: 24),
+              ),
+            ),
             IconButton(
-              tooltip: 'Обновить',
+              tooltip: tr(TextId.refresh),
               onPressed: widget.onRefresh,
               icon: const Icon(Icons.refresh, size: 18),
             ),
             IconButton(
-              tooltip: 'Копировать',
+              tooltip: tr(TextId.copy),
               onPressed: visible.isEmpty
                   ? null
                   : () => Clipboard.setData(
@@ -66,7 +72,7 @@ class _LogsPageState extends State<LogsPage> {
             runSpacing: 6,
             children: [
               _LogFilter(
-                label: 'Источник',
+                label: tr(TextId.source),
                 options: {
                   for (final source in LogSource.values) source: source.label,
                 },
@@ -80,7 +86,7 @@ class _LogsPageState extends State<LogsPage> {
                 }),
               ),
               _LogFilter(
-                label: 'Уровень',
+                label: tr(TextId.level),
                 options: const {
                   LogLevel.debug: 'DEBUG',
                   LogLevel.info: 'INFO',
@@ -101,19 +107,22 @@ class _LogsPageState extends State<LogsPage> {
         ),
         const SizedBox(height: 12),
         if (widget.engineLogsUnreadable)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              'Не удалось прочитать логи движка.',
-              style: TextStyle(color: muted),
+              tr(TextId.engineLogsReadFailed),
+              style: const TextStyle(color: muted),
             ),
           ),
         Expanded(
           child: Panel(
             child: visible.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('Нет записей', style: TextStyle(color: muted)),
+                ? Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      tr(TextId.noLogEntries),
+                      style: const TextStyle(color: muted),
+                    ),
                   )
                 : ListView.separated(
                     itemCount: visible.length,

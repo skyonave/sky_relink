@@ -1,28 +1,42 @@
-param([Parameter(Mandatory)][string]$Makensis)
+param(
+  [Parameter(Mandatory)][string]$Makensis,
+  [Parameter(Mandatory)][string]$WixDirectory,
+  [Parameter(Mandatory)][string]$Maintenance
+)
 
 $ErrorActionPreference = 'Stop'
-$compiler = (Resolve-Path -LiteralPath $Makensis).Path
-$source = (Resolve-Path -LiteralPath "$PSScriptRoot/../packaging/windows/installer.nsi").Path
+$helper = (Resolve-Path -LiteralPath $Maintenance).Path
 $temp = [IO.Path]::GetTempPath().TrimEnd('\')
-$root = [IO.Path]::GetFullPath((Join-Path $temp ('relink-installer-fixture-' + [Guid]::NewGuid().ToString('N'))))
+$root = Join-Path $temp ('relink-installer-fixture-' + [Guid]::NewGuid().ToString('N'))
 $payload = Join-Path $root 'payload'
-$app = Join-Path $root 'Program Files/Sky Relink'
-$data = Join-Path $root 'LocalAppData/SkyRelink'
-$cache = Join-Path $data 'routing'
-$setup = Join-Path $root 'Setup.exe'
+$registry = 'HKCU:\Software\' + [IO.Path]::GetFileName($root)
+$custom = Join-Path $root 'Chosen Location'
+$relocated = Join-Path $root 'New Location'
+$desktop = Join-Path $root 'Desktop/Sky Relink.lnk'
 $startMenu = Join-Path $root 'StartMenu/Sky Relink.lnk'
 $startup = Join-Path $root 'Startup/Sky Relink.lnk'
-$engines = Join-Path $root 'Program Files/SkyRelinkEngines'
-$tunnel = Join-Path $root 'Program Files/SkyRelinkTunnel'
+$data = Join-Path $root 'LocalAppData/SkyRelink'
+$cache = Join-Path $data 'routing'
 $neighbor = Join-Path $root 'unrelated'
-$junction = Join-Path $app 'fixture-junction'
+$junction = Join-Path $root 'junction'
+$msiExec = Join-Path $env:SystemRoot 'System32/msiexec.exe'
+$packages = @()
 
-function Invoke-Fixture([string]$Executable, [string[]]$Arguments) {
-  $process = Start-Process -FilePath $Executable -ArgumentList $Arguments `
-    -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru
+function Invoke-Fixture([string]$Executable, [string[]]$Arguments, [int]$Expected = 0) {
+  $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru
   try {
-    if ($process.ExitCode -ne 0) { throw "Fixture failed ($($process.ExitCode)): $Executable" }
+    if ($process.ExitCode -ne $Expected) {
+      $log = Join-Path $root 'install.log'
+      if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 75 | Write-Host }
+      throw "Fixture expected $Expected, got $($process.ExitCode): $Executable $Arguments"
+    }
   } finally { $process.Dispose() }
+}
+
+function Invoke-Msi([string]$Operation, [string]$Package, [string[]]$Properties = @()) {
+  $argsForMsi = @($Operation, ('"{0}"' -f $Package), '/qn', '/norestart',
+    '/l*v', ('"{0}"' -f (Join-Path $root 'install.log'))) + $Properties
+  Invoke-Fixture $msiExec $argsForMsi
 }
 
 function Assert-Exists([string]$Path, [bool]$Expected) {
@@ -32,58 +46,94 @@ function Assert-Exists([string]$Path, [bool]$Expected) {
 }
 
 try {
-  foreach ($folder in "$payload/data","$payload/engines", "$root/Startup", $neighbor) {
+  foreach ($folder in "$payload/data", "$payload/engines", "$root/Startup", $neighbor) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
   }
   foreach ($file in 'sky_relink.exe','relink_awg_worker.exe','flutter_windows.dll','data/app','engines/component') {
     Set-Content -LiteralPath (Join-Path $payload $file) -Value 'isolated fixture'
   }
+  Copy-Item -LiteralPath $helper -Destination "$payload/relink_setup_maintenance.exe"
+  foreach ($build in 25,26,27) {
+    $output = Join-Path $root "setup-$build.exe"
+    $options = @{
+      Makensis = $Makensis
+      WixDirectory = $WixDirectory
+      BuildDirectory = $payload
+      Output = $output
+      FixtureRoot = $root
+      FixtureBuild = $build
+    }
+    & "$PSScriptRoot/package_installer.ps1" @options | Out-Host
+    $packages += [IO.Path]::ChangeExtension($output, '.msi')
+  }
+
+  Invoke-Msi /i $packages[0]
+  Assert-Exists "$root/Sky Relink/sky_relink.exe" $true
+  Assert-Exists $startMenu $true
+  Assert-Exists $desktop $false
+  Invoke-Msi /x $packages[0]
+  Assert-Exists $startMenu $false
+  Assert-Exists "$root/Sky Relink/sky_relink.exe" $false
+  'Default installation and removal PASS'
+
+  Invoke-Msi /i $packages[0] @("INSTALLFOLDER=""$custom""", 'DESKTOP=1', 'STARTMENU=0')
+  Assert-Exists "$custom/sky_relink.exe" $true
+  Assert-Exists $desktop $true
+  Assert-Exists $startMenu $false
+  Set-Content -LiteralPath "$custom/unrelated.txt" -Value 'unrelated'
+  Invoke-Fixture (Join-Path $root 'setup-26.exe') @('/S')
+  Assert-Exists "$custom/sky_relink.exe" $true
+  Assert-Exists $desktop $true
+  Assert-Exists $startMenu $false
+  Invoke-Msi /i $packages[2] @("INSTALLFOLDER=""$relocated""", 'DESKTOP=0', 'STARTMENU=1')
+  Assert-Exists "$custom/sky_relink.exe" $false
+  Assert-Exists "$custom/unrelated.txt" $true
+  Assert-Exists "$relocated/sky_relink.exe" $true
+  Assert-Exists $desktop $false
+  Assert-Exists $startMenu $true
+  $shell = New-Object -ComObject WScript.Shell
+  if ($shell.CreateShortcut($startMenu).TargetPath -ine (Join-Path $relocated 'sky_relink.exe')) {
+    throw 'Shortcut still points to the old installation'
+  }
+  Invoke-Msi /x $packages[2]
+  Assert-Exists "$relocated/sky_relink.exe" $false
+  Assert-Exists $startMenu $false
+  Assert-Exists $registry $false
+  'Custom folder, EXE upgrade, saved shortcuts and relocation PASS'
+
   Set-Content -LiteralPath "$neighbor/keep.txt" -Value 'unrelated'
-  & $compiler /V2 /INPUTCHARSET UTF8 '/DVERSION=0.1.0+23' "/DPAYLOAD=$payload" "/DOUTPUT=$setup" "/DFIXTURE_ROOT=$root" $source
-  if ($LASTEXITCODE -ne 0) { throw 'Could not compile installer fixture' }
-  foreach ($keepCache in $false,$true) {
-    foreach ($keepData in $false,$true) {
-      Invoke-Fixture $setup @('/S')
-      Assert-Exists "$app/sky_relink.exe" $true
-      Assert-Exists $startMenu $true
-      foreach ($folder in $cache,$engines,$tunnel) {
-        New-Item -ItemType Directory -Path $folder -Force | Out-Null
-        Set-Content -LiteralPath "$folder/fixture" -Value 'owned'
-      }
+  New-Item -ItemType Junction -Path $junction -Target $neighbor | Out-Null
+  Invoke-Fixture $helper @('PrepareInstall', ('"{0}\."' -f $neighbor)) 1
+  Invoke-Fixture $helper @('PrepareInstall', ('"{0}\."' -f $junction)) 1
+  Invoke-Fixture $helper @('PrepareInstall', ('"{0}\new\."' -f $root))
+  Assert-Exists "$neighbor/keep.txt" $true
+  'Folder validation PASS'
+
+  foreach ($keepCache in 0,1) {
+    foreach ($keepData in 0,1) {
+      New-Item -ItemType Directory -Path $cache -Force | Out-Null
+      Set-Content -LiteralPath "$cache/fixture" -Value 'cache'
       Set-Content -LiteralPath "$data/profiles.bin" -Value 'profiles'
-      Set-Content -LiteralPath "$data/process-rules.json" -Value 'rules'
-      $shell = New-Object -ComObject WScript.Shell
+      (Get-Item -LiteralPath "$data/profiles.bin").IsReadOnly = $true
       $shortcut = $shell.CreateShortcut($startup)
       $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32/notepad.exe'
       $shortcut.Description = 'Sky Relink startup v1 11'
       $shortcut.Save()
-      New-Item -ItemType Junction -Path $junction -Target $neighbor | Out-Null
-
-      Invoke-Fixture $setup @('/S')
-      Assert-Exists "$data/profiles.bin" $true
-      Assert-Exists "$cache/fixture" $true
-      Assert-Exists $startup $true
-
-      $flags = @('/S')
-      if ($keepCache) { $flags += '/KEEPCACHE' }
-      if ($keepData) { $flags += '/KEEPDATA' }
-      Invoke-Fixture "$app/Uninstall.exe" $flags
-      foreach ($path in $app,$engines,$tunnel,$startMenu,$startup) { Assert-Exists $path $false }
-      Assert-Exists "$neighbor/keep.txt" $true
-      Assert-Exists "$cache/fixture" $keepCache
-      Assert-Exists "$data/profiles.bin" $keepData
-      Assert-Exists "$data/process-rules.json" $keepData
-      Assert-Exists $data ($keepCache -or $keepData)
-      "Installer fixture keepCache=$keepCache keepData=$keepData PASS"
+      Invoke-Fixture $helper @('RemoveUser', $keepCache, $keepData, '--fixture', ('"{0}"' -f $root))
+      Assert-Exists "$cache/fixture" ($keepCache -eq 1)
+      Assert-Exists "$data/profiles.bin" ($keepData -eq 1)
+      Assert-Exists $startup $false
+      if ($keepData) { (Get-Item -LiteralPath "$data/profiles.bin").IsReadOnly = $false }
     }
   }
+  'Native profile and cache removal options PASS'
 } finally {
-  if (Test-Path -LiteralPath $junction) {
-    $item = Get-Item -LiteralPath $junction -Force
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-      [IO.Directory]::Delete($junction, $false)
-    }
+  foreach ($package in $packages) {
+    $cleanupArgs = @('/x', ('"{0}"' -f $package), '/qn', '/norestart')
+    $cleanup = Start-Process -FilePath $msiExec -ArgumentList $cleanupArgs -WindowStyle Hidden -Wait -PassThru
+    $cleanup.Dispose()
   }
+  if (Test-Path -LiteralPath $junction) { [IO.Directory]::Delete($junction, $false) }
   if ((Test-Path -LiteralPath $root) -and [IO.Path]::GetDirectoryName($root) -ieq $temp -and
       [IO.Path]::GetFileName($root) -match '^relink-installer-fixture-[0-9a-f]{32}$') {
     Remove-Item -LiteralPath $root -Recurse -Force

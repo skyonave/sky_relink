@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="$(var.ProductCode)" Name="Sky Relink" Manufacturer="Sky Relink"
+           Language="1049" Codepage="1251" Version="$(var.ProductVersion)"
+           UpgradeCode="$(var.UpgradeCode)">
+<?ifdef FixtureRoot ?>
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <Property Id="FIXTUREDIR" Value="$(var.FixtureRoot)" />
+<?else?>
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+<?endif?>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="Уже установлена более новая версия Sky Relink." />
+
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="DESKTOP" Secure="yes" />
+    <Property Id="STARTMENU" Secure="yes" />
+    <Property Id="KEEPCACHE" Secure="yes" />
+    <Property Id="KEEPDATA" Secure="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="CURRENTFOLDER" Secure="yes">
+      <RegistrySearch Id="FindInstallLocation" Root="$(var.RegistryRoot)" Key="$(var.RegistryKey)"
+                      Name="InstallLocation" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="PREVIOUS_DESKTOP" Secure="yes">
+      <RegistrySearch Id="FindDesktopOption" Root="$(var.RegistryRoot)" Key="$(var.RegistryKey)"
+                      Name="DesktopShortcut" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="PREVIOUS_STARTMENU" Secure="yes">
+      <RegistrySearch Id="FindStartMenuOption" Root="$(var.RegistryRoot)" Key="$(var.RegistryKey)"
+                      Name="StartMenuShortcut" Type="raw" Win64="yes" />
+    </Property>
+<?ifndef FixtureRoot ?>
+    <Property Id="LEGACYFOLDER" Secure="yes">
+      <RegistrySearch Id="FindLegacyLocation" Root="HKLM" Win64="yes" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\SkyRelink"
+                      Name="InstallLocation" />
+    </Property>
+<?endif?>
+
+    <SetProperty Id="INSTALLFOLDER" Action="UseCurrentFolder" Value="[CURRENTFOLDER]"
+                 Before="CostInitialize" Sequence="both">NOT INSTALLFOLDER AND CURRENTFOLDER</SetProperty>
+    <SetProperty Id="INSTALLFOLDER" Action="UseLegacyFolder" Value="[LEGACYFOLDER]"
+                 After="UseCurrentFolder" Sequence="both">NOT INSTALLFOLDER AND LEGACYFOLDER</SetProperty>
+    <SetProperty Id="DESKTOP" Value="[PREVIOUS_DESKTOP]"
+                 After="AppSearch" Sequence="first">NOT DESKTOP AND PREVIOUS_DESKTOP</SetProperty>
+    <SetProperty Id="STARTMENU" Value="[PREVIOUS_STARTMENU]"
+                 After="AppSearch" Sequence="first">NOT STARTMENU AND PREVIOUS_STARTMENU</SetProperty>
+    <SetProperty Id="STARTMENU" Action="DefaultStartMenu" Value="1"
+                 After="SetSTARTMENU" Sequence="first">NOT STARTMENU AND NOT CURRENTFOLDER</SetProperty>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]"
+                 After="CostFinalize" Sequence="execute">NOT REMOVE</SetProperty>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+<?ifdef FixtureRoot ?>
+      <Directory Id="FIXTUREDIR" Name="RelinkSetupFixture">
+        <Directory Id="INSTALLFOLDER" Name="Sky Relink" ComponentGuidGenerationSeed="$(var.RegistrationGuid)" />
+        <Directory Id="ShortcutDesktop" Name="Desktop" />
+        <Directory Id="ShortcutStartMenu" Name="StartMenu" />
+      </Directory>
+<?else?>
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Sky Relink" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder" />
+<?endif?>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="InstallRegistration" Guid="$(var.RegistrationGuid)" Win64="yes">
+        <RegistryKey Root="$(var.RegistryRoot)" Key="$(var.RegistryKey)">
+          <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+          <RegistryValue Name="DesktopShortcut" Type="string" Value="[DESKTOP]" />
+          <RegistryValue Name="StartMenuShortcut" Type="string" Value="[STARTMENU]" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="$(var.DesktopDirectory)">
+      <Component Id="DesktopShortcut" Guid="$(var.DesktopGuid)" Win64="yes" Transitive="yes">
+        <Condition>DESKTOP = "1"</Condition>
+        <Shortcut Id="DesktopLink" Name="Sky Relink" Target="[INSTALLFOLDER]sky_relink.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="$(var.RegistryKey)" Name="DesktopLink"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="$(var.StartMenuDirectory)">
+      <Component Id="StartMenuShortcut" Guid="$(var.StartMenuGuid)" Win64="yes" Transitive="yes">
+        <Condition>STARTMENU = "1"</Condition>
+        <Shortcut Id="StartMenuLink" Name="Sky Relink" Target="[INSTALLFOLDER]sky_relink.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="$(var.RegistryKey)" Name="StartMenuLink"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Relink" Level="1" Title="Sky Relink" Display="hidden">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="InstallRegistration" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+<?ifndef FixtureRoot ?>
+    <SetProperty Id="REINSTALLMODE" Action="OverwriteLegacyFiles" Value="amus"
+                 Before="CostInitialize" Sequence="execute">LEGACYFOLDER AND NOT Installed</SetProperty>
+    <Binary Id="Maintenance" SourceFile="$(var.Maintenance)" />
+    <CustomAction Id="StopClient" BinaryKey="Maintenance" ExeCommand='StopClient "[CURRENTFOLDER]."'
+                  Execute="immediate" Return="check" />
+    <CustomAction Id="StopLegacyClient" BinaryKey="Maintenance" ExeCommand='StopClient "[LEGACYFOLDER]\."'
+                  Execute="immediate" Return="check" />
+    <CustomAction Id="PrepareInstall" BinaryKey="Maintenance" ExeCommand='PrepareInstall "[INSTALLFOLDER]."'
+                  Execute="immediate" Return="check" />
+    <CustomAction Id="RemoveMachine" BinaryKey="Maintenance" ExeCommand='RemoveMachine "[INSTALLFOLDER]."'
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="RemoveUser" BinaryKey="Maintenance" ExeCommand='RemoveUser "[KEEPCACHE]" "[KEEPDATA]"'
+                  Execute="commit" Impersonate="yes" Return="check" />
+    <CustomAction Id="RetireLegacy" BinaryKey="Maintenance" ExeCommand='RetireLegacy "[INSTALLFOLDER]." "[STARTMENU]"'
+                  Execute="commit" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="StopClient" Before="InstallValidate">CURRENTFOLDER AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="StopLegacyClient" After="StopClient">LEGACYFOLDER AND NOT Installed</Custom>
+      <Custom Action="PrepareInstall" Before="StopClient">NOT Installed OR REINSTALL</Custom>
+      <Custom Action="RemoveMachine" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RemoveUser" After="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RetireLegacy" After="InstallFiles">LEGACYFOLDER AND NOT Installed</Custom>
+    </InstallExecuteSequence>
+<?endif?>
+    <CustomAction Id="LaunchRelink" Directory="INSTALLFOLDER" ExeCommand='"[INSTALLFOLDER]sky_relink.exe"'
+                  Execute="immediate" Return="asyncNoWait" />
+    <UIRef Id="RelinkSetupUI" />
+  </Product>
+</Wix>

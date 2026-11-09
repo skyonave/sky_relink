@@ -1,13 +1,16 @@
 import 'dart:io';
 
+import '../localization/relink_strings.dart';
 import '../sessions/session.dart';
 
 enum RoutingAction {
-  direct('Напрямую', 'DIRECT'),
-  tunnel('Через VPN', 'Relink');
+  direct(TextId.directRoute, 'DIRECT'),
+  tunnel(TextId.vpnRoute, 'Relink');
 
-  const RoutingAction(this.label, this.outbound);
-  final String label, outbound;
+  const RoutingAction(this.text, this.outbound);
+  final TextId text;
+  final String outbound;
+  String get label => tr(text);
 
   RoutingAction get opposite => switch (this) {
     direct => tunnel,

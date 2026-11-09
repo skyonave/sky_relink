@@ -8,11 +8,13 @@ A VPN client for Windows x64. Import a subscription from [Sky UI](https://github
 
 ## Install
 
-1. Download and run `SkyRelink-Setup-0.1.0-build23-x64.exe` from the [releases page](https://github.com/skyonave/sky_relink/releases).
+1. Download the `.msi` or `.exe` installer for Windows x64 from the [releases page](https://github.com/skyonave/sky_relink/releases). Both open the same setup wizard, where you can choose the installation folder and shortcuts.
 2. Open Profiles, select Import and paste your Sky UI subscription link. For AmneziaWG, you can also paste a configuration file's contents.
 3. Choose a profile and connect. Relink offers to install the required engine on first use.
 
-Windows requests administrator permission. The first release installer is unsigned.
+Windows requests administrator permission. The installers are unsigned.
+
+To switch between English and Russian, open Advanced → Settings → Language.
 
 ## Support
 

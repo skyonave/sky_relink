@@ -1,4 +1,5 @@
 import '../profiles/profile.dart';
+import '../localization/relink_strings.dart';
 import '../sessions/session.dart';
 import 'relink_log.dart';
 
@@ -33,6 +34,10 @@ final class TunnelTraffic {
 }
 
 final class TunnelError implements Exception {
-  const TunnelError(this.message);
-  final String message;
+  const TunnelError(String message) : _message = message, cancelled = false;
+  const TunnelError.cancelled() : _message = null, cancelled = true;
+
+  final String? _message;
+  final bool cancelled;
+  String get message => _message ?? tr(TextId.connectionCancelledError);
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../localization/relink_strings.dart';
 import '../ui/relink_theme.dart';
 import 'profile.dart';
 import 'profile_import.dart';
@@ -45,8 +46,11 @@ class ProfilesPage extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Expanded(
-              child: Text('Профили', style: TextStyle(fontSize: 24)),
+            Expanded(
+              child: Text(
+                tr(TextId.profiles),
+                style: const TextStyle(fontSize: 24),
+              ),
             ),
             OutlinedButton.icon(
               onPressed: canImport
@@ -61,7 +65,7 @@ class ProfilesPage extends StatelessWidget {
                     }
                   : null,
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('Импорт'),
+              label: Text(tr(TextId.importLabel)),
             ),
           ],
         ),
@@ -72,9 +76,9 @@ class ProfilesPage extends StatelessWidget {
             child: Text(message, style: const TextStyle(color: accent)),
           ),
         if (profiles.isEmpty)
-          const Text('Профилей пока нет', style: TextStyle(color: muted)),
+          Text(tr(TextId.noProfiles), style: const TextStyle(color: muted)),
         if (groups.isNotEmpty) ...[
-          const Text('Подписки', style: TextStyle(color: muted)),
+          Text(tr(TextId.subscriptions), style: const TextStyle(color: muted)),
           for (final entry in groups.entries) ...[
             const SizedBox(height: 8),
             Text(entry.key.host, overflow: TextOverflow.ellipsis),
@@ -84,7 +88,10 @@ class ProfilesPage extends StatelessWidget {
         ],
         if (manual.isNotEmpty) ...[
           if (groups.isNotEmpty) const SizedBox(height: 16),
-          const Text('Отдельные профили', style: TextStyle(color: muted)),
+          Text(
+            tr(TextId.individualProfiles),
+            style: const TextStyle(color: muted),
+          ),
           const SizedBox(height: 8),
           _profileList(context, manual),
         ],
@@ -116,16 +123,16 @@ class ProfilesPage extends StatelessWidget {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Удалить профиль?'),
+        title: Text(tr(TextId.removeProfileTitle)),
         content: Text(profile.name),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Отмена'),
+            child: Text(tr(TextId.cancel)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Удалить'),
+            child: Text(tr(TextId.delete)),
           ),
         ],
       ),
@@ -164,9 +171,8 @@ class _ImportDialogState extends State<_ImportDialog> {
         _busy = false;
         _error = switch (error) {
           ProfileImportError(:final message) => message,
-          FormatException() =>
-            'Вставьте ссылку Sky UI или конфигурацию AmneziaWG.',
-          _ => 'Не удалось загрузить подписку.',
+          FormatException() => tr(TextId.importInputRequired),
+          _ => tr(TextId.subscriptionLoadFailed),
         };
       });
     }
@@ -185,7 +191,10 @@ class _ImportDialogState extends State<_ImportDialog> {
         borderRadius: BorderRadius.circular(7),
         side: const BorderSide(color: border),
       ),
-      title: const Text('Импорт профиля', style: TextStyle(fontSize: 22)),
+      title: Text(
+        tr(TextId.importProfile),
+        style: const TextStyle(fontSize: 22),
+      ),
       content: SizedBox(
         width: 320,
         child: TextField(
@@ -195,7 +204,7 @@ class _ImportDialogState extends State<_ImportDialog> {
           maxLines: 4,
           style: controlTextStyle,
           decoration: InputDecoration(
-            hintText: 'Ссылка или конфигурация',
+            hintText: tr(TextId.linkOrConfiguration),
             errorText: _error,
             errorMaxLines: 3,
           ),
@@ -204,11 +213,11 @@ class _ImportDialogState extends State<_ImportDialog> {
       actions: [
         OutlinedButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Отмена'),
+          child: Text(tr(TextId.cancel)),
         ),
         FilledButton(
           onPressed: _busy || _input.trim().isEmpty ? null : _submit,
-          child: Text(_busy ? 'Загрузка…' : 'Импортировать'),
+          child: Text(_busy ? tr(TextId.loading) : tr(TextId.importAction)),
         ),
       ],
     ),
