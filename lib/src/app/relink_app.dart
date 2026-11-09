@@ -819,7 +819,7 @@ class _ClientWindowState extends State<_ClientWindow> {
                     vertical: 10,
                   ),
                   child: Text(
-                    'V${version.replaceFirst('+', ' build ')}',
+                    'v$version',
                     style: const TextStyle(fontSize: 14, color: muted),
                   ),
                 ),

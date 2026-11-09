@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$BuildDirectory,
   [Parameter(Mandatory)][string]$Output,
   [string]$FixtureRoot,
-  [int]$FixtureBuild
+  [string]$FixtureVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +33,7 @@ $startMenu = 'ProgramMenuFolder'
 $identity = 'SkyRelink.Windows.x64'
 $extra = @()
 if ($FixtureRoot) {
-  if (!$FixtureBuild) { throw 'FixtureBuild is required' }
+  if (!$FixtureVersion) { throw 'FixtureVersion is required' }
   $FixtureRoot = (Resolve-Path -LiteralPath $FixtureRoot).Path
   $registryRoot = 'HKCU'
   $registryKey = 'Software\' + [IO.Path]::GetFileName($FixtureRoot)
@@ -41,7 +41,7 @@ if ($FixtureRoot) {
   $startMenu = 'ShortcutStartMenu'
   $identity = $registryKey
   $extra = @("-dFixtureRoot=$FixtureRoot")
-  $version = "0.1.0+$FixtureBuild"
+  $version = $FixtureVersion
 } else {
   $version = (Get-Item -LiteralPath (Join-Path $payload 'sky_relink.exe')).VersionInfo.ProductVersion
   foreach ($package in 'amneziawg', 'proxy') {
@@ -55,21 +55,22 @@ if ($FixtureRoot) {
     }
   }
 }
-if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)\+(\d+)$') { throw 'Invalid Relink build version' }
+if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+  throw 'Invalid Relink release version'
+}
 $major = [int]$Matches[1]
 $minor = [int]$Matches[2]
 $patch = [int]$Matches[3]
-$build = [int]$Matches[4]
-if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 64 -or $build -gt 999) {
+if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 65535) {
   throw 'Version exceeds the Windows Installer version range'
 }
-$msiVersion = "$major.$minor.$($patch * 1000 + $build)"
 $outputDirectory = [IO.Path]::GetDirectoryName($outputPath)
 $staging = Join-Path $outputDirectory ('wix-' + [Guid]::NewGuid().ToString('N'))
 $stagePayload = Join-Path $staging 'payload'
 New-Item -ItemType Directory -Path $stagePayload -Force | Out-Null
 try {
-  foreach ($entry in 'sky_relink.exe', 'relink_awg_worker.exe', 'flutter_windows.dll', 'data', 'engines') {
+  foreach ($entry in 'sky_relink.exe', 'relink_awg_worker.exe', 'relink_setup_maintenance.exe',
+      'flutter_windows.dll', 'data', 'engines') {
     Copy-Item -LiteralPath (Join-Path $payload $entry) -Destination $stagePayload -Recurse
   }
   $harvest = Join-Path $staging 'payload.wxs'
@@ -80,7 +81,7 @@ try {
   $defines = @(
     "-dPayload=$stagePayload",
     "-dMaintenance=$payload\relink_setup_maintenance.exe",
-    "-dProductVersion=$msiVersion",
+    "-dProductVersion=$version",
     "-dProductCode=$(New-InstallerGuid "$identity.product.$version")",
     "-dUpgradeCode=$(New-InstallerGuid "$identity.upgrade")",
     "-dRegistrationGuid=$(New-InstallerGuid "$identity.registration")",

@@ -16,6 +16,8 @@ Windows requests administrator permission. The installers are unsigned.
 
 To switch between English and Russian, open Advanced → Settings → Language.
 
+To check for and install a new version, open Advanced → Settings → Updates. Relink downloads and verifies the MSI from GitHub, then reopens after installation.
+
 ## Support
 
 | Protocol | Connection options |

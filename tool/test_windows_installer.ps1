@@ -33,10 +33,10 @@ function Invoke-Fixture([string]$Executable, [string[]]$Arguments, [int]$Expecte
   } finally { $process.Dispose() }
 }
 
-function Invoke-Msi([string]$Operation, [string]$Package, [string[]]$Properties = @()) {
+function Invoke-Msi([string]$Operation, [string]$Package, [string[]]$Properties = @(), [int]$Expected = 0) {
   $argsForMsi = @($Operation, ('"{0}"' -f $Package), '/qn', '/norestart',
     '/l*v', ('"{0}"' -f (Join-Path $root 'install.log'))) + $Properties
-  Invoke-Fixture $msiExec $argsForMsi
+  Invoke-Fixture $msiExec $argsForMsi $Expected
 }
 
 function Assert-Exists([string]$Path, [bool]$Expected) {
@@ -53,15 +53,16 @@ try {
     Set-Content -LiteralPath (Join-Path $payload $file) -Value 'isolated fixture'
   }
   Copy-Item -LiteralPath $helper -Destination "$payload/relink_setup_maintenance.exe"
-  foreach ($build in 25,26,27) {
-    $output = Join-Path $root "setup-$build.exe"
+  foreach ($version in '0.2.28','0.3.0','0.3.1') {
+    $output = Join-Path $root "setup-$version.exe"
+    Set-Content -LiteralPath "$payload/data/app" -Value $version
     $options = @{
       Makensis = $Makensis
       WixDirectory = $WixDirectory
       BuildDirectory = $payload
       Output = $output
       FixtureRoot = $root
-      FixtureBuild = $build
+      FixtureVersion = $version
     }
     & "$PSScriptRoot/package_installer.ps1" @options | Out-Host
     $packages += [IO.Path]::ChangeExtension($output, '.msi')
@@ -81,8 +82,12 @@ try {
   Assert-Exists $desktop $true
   Assert-Exists $startMenu $false
   Set-Content -LiteralPath "$custom/unrelated.txt" -Value 'unrelated'
-  Invoke-Fixture (Join-Path $root 'setup-26.exe') @('/S')
+  Invoke-Fixture (Join-Path $root 'setup-0.3.0.exe') @('/S')
   Assert-Exists "$custom/sky_relink.exe" $true
+  Invoke-Msi /i $packages[0] -Expected 1603
+  if ((Get-Content -LiteralPath "$custom/data/app") -ne '0.3.0') {
+    throw 'The installed files do not match the upgraded release'
+  }
   Assert-Exists $desktop $true
   Assert-Exists $startMenu $false
   Invoke-Msi /i $packages[2] @("INSTALLFOLDER=""$relocated""", 'DESKTOP=0', 'STARTMENU=1')

@@ -96,7 +96,7 @@ void main([List<String> arguments = const []]) {
       await tester.pumpAndSettle();
 
       expect(find.text('Не подключено'), findsOneWidget);
-      expect(find.text('V0.2.0 build 26'), findsOneWidget);
+      expect(find.text('v0.3.0'), findsOneWidget);
       expect(find.text('Макет'), findsNothing);
       expect(find.text('Основной'), findsOneWidget);
       expect(find.text('Пинг'), findsNothing);
@@ -115,7 +115,7 @@ void main([List<String> arguments = const []]) {
       await tester.tap(find.text('Подключить'));
       await tester.pumpAndSettle();
       expect(find.text('Подключено'), findsOneWidget);
-      expect(find.text('V0.2.0 build 26'), findsOneWidget);
+      expect(find.text('v0.3.0'), findsOneWidget);
       expect(find.text('Полный туннель'), findsNothing);
       expect(find.text('42 ms'), findsOneWidget);
       expect(find.text('12.4 MB'), findsOneWidget);

@@ -5,6 +5,7 @@
 
 #include "owned_files.h"
 #include "runtime_cleanup.h"
+#include "update_install.h"
 
 namespace fs = std::filesystem;
 namespace relink_setup {
@@ -17,18 +18,6 @@ struct Roots {
 
 constexpr wchar_t kLegacyKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SkyRelink";
-constexpr wchar_t kInstallKey[] = L"Software\\SkyRelink";
-
-std::wstring ReadInstallLocation(const wchar_t* key) {
-  wchar_t buffer[MAX_PATH]{};
-  DWORD bytes = sizeof(buffer);
-  const auto status = RegGetValueW(HKEY_LOCAL_MACHINE, key, L"InstallLocation",
-                                  RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
-                                  nullptr, buffer, &bytes);
-  if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return {};
-  if (status != ERROR_SUCCESS) Fail("Cannot read the Relink installation path", status);
-  return buffer;
-}
 
 fs::path Normalize(const wchar_t* value) {
   auto path = fs::path(value).make_preferred().lexically_normal();
@@ -85,6 +74,15 @@ Roots FixtureRoots(const wchar_t* value) {
 int Run(int argc, wchar_t** argv) {
   if (argc < 2) Fail("Invalid setup operation", ERROR_INVALID_PARAMETER);
   const std::wstring_view operation(argv[1]);
+  if (operation == L"StageUpdate" && argc == 2) {
+    const auto path = StageUpdate().u8string();
+    std::cout.write(reinterpret_cast<const char*>(path.data()), path.size());
+    std::cout << '\n';
+    return 0;
+  }
+  if (operation == L"ApplyUpdate" && argc == 6) {
+    return ApplyUpdate(argv[2], argv[3], argv[4], std::wstring_view(argv[5]) == L"en");
+  }
   if (operation == L"RemoveUser") {
     const bool fixture = argc == 6 && std::wstring_view(argv[4]) == L"--fixture";
     if (argc != 4 && !fixture) Fail("Invalid setup operation", ERROR_INVALID_PARAMETER);
@@ -108,9 +106,10 @@ int Run(int argc, wchar_t** argv) {
   const auto tunnel = program_files / L"SkyRelinkTunnel";
   if (operation == L"PrepareInstall") {
     const auto guards = PinInstallPath(app);
-    const auto installed = Normalize(ReadInstallLocation(kInstallKey).c_str());
+    const auto installed = Normalize(ReadInstallLocation(kRelinkInstallKey).c_str());
     const auto legacy = Normalize(ReadInstallLocation(kLegacyKey).c_str());
-    for (const auto& reserved : {engines, tunnel, KnownFolder(FOLDERID_Windows)}) {
+    for (const auto& reserved : {engines, tunnel, program_files / L"SkyRelinkUpdates",
+                                  KnownFolder(FOLDERID_Windows)}) {
       if (IsWithin(app, reserved)) Fail("Choose a different installation folder", ERROR_INVALID_NAME);
     }
     for (const auto& existing : {installed, legacy}) {
@@ -133,6 +132,7 @@ int Run(int argc, wchar_t** argv) {
     RemoveTunnelRuntime(app, engines, tunnel);
     RemoveEntry(engines);
     RemoveEntry(tunnel);
+    RemoveEntry(program_files / L"SkyRelinkUpdates");
     return 0;
   }
   if (operation == L"RetireLegacy") {

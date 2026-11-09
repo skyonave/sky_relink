@@ -13,6 +13,7 @@ import '../settings/settings_page.dart';
 import '../platform/windows/windows_startup.dart';
 import '../ui/relink_theme.dart';
 import '../ui/window_header.dart';
+import '../updates/update_settings.dart';
 import '../localization/relink_locale.dart';
 import 'advanced_state.dart';
 
@@ -64,6 +65,7 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
   static const _window = MethodChannel('dev.skyonet.sky_relink/window');
   _Page _page = _Page.settings;
   AdvancedState _state = const AdvancedState();
+  final _updates = RelinkUpdates();
   Timer? _timer;
   bool _visible = false;
   bool _reading = false;
@@ -125,6 +127,7 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
   @override
   void dispose() {
     _timer?.cancel();
+    _updates.dispose();
     _window.setMethodCallHandler(null);
     super.dispose();
   }
@@ -200,6 +203,7 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
                                     _Page.settings => SettingsPage(
                                       locale: widget.locale,
                                       version: _state.version,
+                                      updates: _updates,
                                       startup: const WindowsStartup(),
                                     ),
                                     _Page.sessions => SessionsPage(

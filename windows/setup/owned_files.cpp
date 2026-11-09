@@ -89,6 +89,17 @@ fs::path KnownFolder(const KNOWNFOLDERID& folder) {
   return fs::path(value.get());
 }
 
+std::wstring ReadInstallLocation(const wchar_t* key) {
+  wchar_t buffer[MAX_PATH]{};
+  DWORD bytes = sizeof(buffer);
+  const auto status = RegGetValueW(HKEY_LOCAL_MACHINE, key, L"InstallLocation",
+                                  RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                                  nullptr, buffer, &bytes);
+  if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return {};
+  if (status != ERROR_SUCCESS) Fail("Cannot read the Relink installation path", status);
+  return buffer;
+}
+
 Handle PinDirectory(const fs::path& path) {
   auto handle = OpenEntry(path, FILE_READ_ATTRIBUTES);
   if (handle) RequireRegularDirectory(handle.get());

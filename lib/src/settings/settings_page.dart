@@ -6,6 +6,7 @@ import '../platform/windows/windows_startup.dart';
 import '../localization/relink_locale.dart';
 import '../ui/desktop_select.dart';
 import '../ui/relink_theme.dart';
+import '../updates/update_settings.dart';
 import 'startup_settings.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -14,6 +15,7 @@ class SettingsPage extends StatefulWidget {
     this.startup,
     this.version,
     this.locale,
+    this.updates,
     super.key,
   });
 
@@ -21,6 +23,7 @@ class SettingsPage extends StatefulWidget {
   final WindowsStartup? startup;
   final String? version;
   final RelinkLocale? locale;
+  final RelinkUpdates? updates;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -172,9 +175,12 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: 12),
         StartupSettings(store: startup),
       ],
-      if (widget.version case final version?) ...[
-        const SizedBox(height: 16),
-        Text('Sky Relink $version', style: const TextStyle(color: muted)),
+      if ((widget.version, widget.updates) case (
+        final version?,
+        final updates?,
+      )) ...[
+        const SizedBox(height: 12),
+        UpdateSettings(version: version, updates: updates),
       ],
     ],
   );
