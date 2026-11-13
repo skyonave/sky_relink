@@ -12,6 +12,7 @@ import '../../connection/relink_log.dart';
 import '../../profiles/profile.dart';
 import 'awg_configuration.dart';
 import 'awg_log.dart';
+import 'awg_startup_probe.dart';
 import 'routing_runtime.dart';
 import 'outbound_configuration.dart';
 
@@ -223,11 +224,15 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
             when time > 0) {
           _event(LogSource.amnezia, tr(TextId.handshakeConfirmed));
           await _deleteTemporaryConfig();
-          await _verifyTraffic(address).timeout(
-            _remaining(deadline),
-            onTimeout: () =>
-                throw TunnelError(tr(TextId.connectionConfirmationTimeout)),
-          );
+          try {
+            await confirmAwgStartup(
+              probe: () => _verifyTraffic(address),
+              remaining: () => _networkTimeout - deadline.elapsed,
+              requireActive: _requireConnectionWanted,
+            );
+          } on TimeoutException {
+            throw TunnelError(tr(TextId.connectionConfirmationTimeout));
+          }
           _requireConnectionWanted();
           await _lease.writeAsString('connected', flush: true);
           _requireConnectionWanted();
@@ -480,7 +485,7 @@ final class WindowsAwgRuntime implements TunnelRuntime, TunnelAddressSource {
                 throw TunnelError(tr(TextId.noTunnelInternet));
               }
             });
-    await Future.wait([tcp, _verifyDns()], eagerError: true);
+    await Future.wait([tcp, _verifyDns()]);
   }
 
   Future<bool> _tryTcp(InternetAddress source, String destination) async {
