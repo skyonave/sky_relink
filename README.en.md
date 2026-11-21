@@ -31,7 +31,7 @@ To check for and install a new version, open Advanced → Settings → Updates. 
 | Mieru | TCP and UDP |
 | TrustTunnel | TCP and QUIC |
 
-Subscriptions require Sky UI 1.1.0 or later. Use Sky UI 1.1.1 for sing-box and Xray profiles with a custom TLS certificate, then import the subscription again. Each Relink device receives a separate AmneziaWG peer from the same subscription.
+Subscriptions require Sky UI 1.1.0 or later. Use Sky UI 1.1.1 for sing-box and Xray profiles with a custom TLS certificate, then import the subscription again. With Sky UI 2.1.0, create a separate user for each AmneziaWG device. You can refresh subscriptions under Profiles. For a subscription imported before Relink 0.3.2, enter its original URL on the first refresh.
 
 Use Tunnel mode to route traffic through the selected connection. In Rules mode, choose a default route and add exceptions for applications, domains and IP networks. Advanced settings include TCP/UDP sessions, logs and Windows startup options.
 

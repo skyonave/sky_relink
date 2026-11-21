@@ -9,6 +9,11 @@ import 'profile.dart';
 
 const relinkMediaType = 'application/vnd.sky-ui.relink-v1+json';
 
+typedef ProfileLoader = Future<List<Profile>> Function(
+  String input, {
+  Future<String> Function()? installationId,
+});
+
 Future<List<Profile>> importProfiles(
   String input, {
   Future<String> Function()? installationId,
@@ -87,6 +92,7 @@ Future<List<Profile>> importProfiles(
     }
     return decodeSubscription(
       utf8.decode(bytes),
+      subscriptionUrl: uri.toString(),
       source: (
         id: sha256.convert(utf8.encode(uri.toString())).toString(),
         host: uri.authority,
@@ -102,7 +108,11 @@ final class ProfileImportError implements Exception {
   final String message;
 }
 
-List<Profile> decodeSubscription(String text, {SubscriptionSource? source}) {
+List<Profile> decodeSubscription(
+  String text, {
+  SubscriptionSource? source,
+  String? subscriptionUrl,
+}) {
   final body = jsonDecode(text);
   if (body is! Map<String, dynamic> ||
       body['version'] != 1 ||
@@ -113,7 +123,7 @@ List<Profile> decodeSubscription(String text, {SubscriptionSource? source}) {
   final ids = <String>{};
   return [
     for (final item in body['profiles'] as List)
-      _decodeProfile(item, ids, source),
+      _decodeProfile(item, ids, source, subscriptionUrl),
   ];
 }
 
@@ -121,6 +131,7 @@ Profile _decodeProfile(
   Object? value,
   Set<String> ids,
   SubscriptionSource? source,
+  String? subscriptionUrl,
 ) {
   if (value is! Map<String, dynamic> ||
       value['id'] is! String ||
@@ -157,6 +168,7 @@ Profile _decodeProfile(
     endpoint,
     protocolId: protocol,
     subscription: source,
+    subscriptionUrl: subscriptionUrl,
     configuration: value['configuration'] as String?,
     settings: Map<String, String>.unmodifiable(value['settings'] as Map? ?? {}),
     credentials: Map<String, String>.unmodifiable(

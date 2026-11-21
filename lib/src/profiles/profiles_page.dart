@@ -17,6 +17,9 @@ class ProfilesPage extends StatelessWidget {
     required this.onDeleted,
     this.error,
     this.installationId,
+    this.onRefreshed,
+    this.canRefresh = true,
+    this.loader = importProfiles,
     super.key,
   });
 
@@ -29,6 +32,9 @@ class ProfilesPage extends StatelessWidget {
   final ValueChanged<List<Profile>> onImported;
   final bool canImport;
   final Future<String> Function()? installationId;
+  final Future<void> Function(SubscriptionSource, List<Profile>)? onRefreshed;
+  final bool canRefresh;
+  final ProfileLoader loader;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +64,8 @@ class ProfilesPage extends StatelessWidget {
                       final imported = await showDialog<List<Profile>>(
                         context: context,
                         barrierDismissible: false,
-                        builder: (context) => _ImportDialog(installationId),
+                        builder: (context) =>
+                            _ImportDialog(installationId, loader: loader),
                       );
                       if (imported != null && context.mounted)
                         onImported(imported);
@@ -81,7 +88,17 @@ class ProfilesPage extends StatelessWidget {
           Text(tr(TextId.subscriptions), style: const TextStyle(color: muted)),
           for (final entry in groups.entries) ...[
             const SizedBox(height: 8),
-            Text(entry.key.host, overflow: TextOverflow.ellipsis),
+            _SubscriptionRefresh(
+              key: ValueKey(entry.key.id),
+              source: entry.key,
+              url: entry.value
+                  .map((p) => p.subscriptionUrl)
+                  .nonNulls
+                  .firstOrNull,
+              installationId: installationId,
+              loader: loader,
+              onRefreshed: canRefresh ? onRefreshed : null,
+            ),
             const SizedBox(height: 5),
             _profileList(context, entry.value),
           ],
@@ -142,8 +159,14 @@ class ProfilesPage extends StatelessWidget {
 }
 
 class _ImportDialog extends StatefulWidget {
-  const _ImportDialog(this.installationId);
+  const _ImportDialog(
+    this.installationId, {
+    this.source,
+    this.loader = importProfiles,
+  });
   final Future<String> Function()? installationId;
+  final SubscriptionSource? source;
+  final ProfileLoader loader;
 
   @override
   State<_ImportDialog> createState() => _ImportDialogState();
@@ -160,10 +183,14 @@ class _ImportDialogState extends State<_ImportDialog> {
       _error = null;
     });
     try {
-      final profiles = await importProfiles(
+      final profiles = await widget.loader(
         _input,
         installationId: widget.installationId,
       );
+      if (widget.source != null &&
+          profiles.any((p) => p.subscription?.id != widget.source!.id)) {
+        throw ProfileImportError(tr(TextId.subscriptionSourceMismatch));
+      }
       if (mounted) Navigator.of(context).pop(profiles);
     } catch (error) {
       if (!mounted) return;
@@ -192,7 +219,11 @@ class _ImportDialogState extends State<_ImportDialog> {
         side: const BorderSide(color: border),
       ),
       title: Text(
-        tr(TextId.importProfile),
+        tr(
+          widget.source == null
+              ? TextId.importProfile
+              : TextId.refreshSubscription,
+        ),
         style: const TextStyle(fontSize: 22),
       ),
       content: SizedBox(
@@ -205,6 +236,10 @@ class _ImportDialogState extends State<_ImportDialog> {
           style: controlTextStyle,
           decoration: InputDecoration(
             hintText: tr(TextId.linkOrConfiguration),
+            helperText: widget.source == null
+                ? null
+                : tr(TextId.subscriptionLinkRequired),
+            helperMaxLines: 4,
             errorText: _error,
             errorMaxLines: 3,
           ),
@@ -221,5 +256,116 @@ class _ImportDialogState extends State<_ImportDialog> {
         ),
       ],
     ),
+  );
+}
+
+class _SubscriptionRefresh extends StatefulWidget {
+  const _SubscriptionRefresh({
+    required this.source,
+    required this.url,
+    required this.installationId,
+    required this.loader,
+    required this.onRefreshed,
+    super.key,
+  });
+  final SubscriptionSource source;
+  final String? url;
+  final Future<String> Function()? installationId;
+  final ProfileLoader loader;
+  final Future<void> Function(SubscriptionSource, List<Profile>)? onRefreshed;
+  @override
+  State<_SubscriptionRefresh> createState() => _SubscriptionRefreshState();
+}
+
+class _SubscriptionRefreshState extends State<_SubscriptionRefresh> {
+  bool _busy = false;
+  bool _loading = false;
+  String? _message;
+  bool _failed = false;
+
+  Future<void> _refresh() async {
+    final apply = widget.onRefreshed;
+    if (_busy || apply == null) return;
+    setState(() {
+      _busy = true;
+      _loading = widget.url != null;
+      _message = null;
+    });
+    try {
+      final profiles = widget.url == null
+          ? await showDialog<List<Profile>>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => _ImportDialog(
+                widget.installationId,
+                source: widget.source,
+                loader: widget.loader,
+              ),
+            )
+          : await widget.loader(
+              widget.url!,
+              installationId: widget.installationId,
+            );
+      if (profiles == null || !mounted) return;
+      setState(() => _loading = true);
+      if (profiles.isEmpty ||
+          profiles.any((p) => p.subscription?.id != widget.source.id)) {
+        throw ProfileImportError(tr(TextId.subscriptionSourceMismatch));
+      }
+      await apply(widget.source, profiles);
+      if (mounted)
+        setState(() {
+          _message = tr(TextId.subscriptionUpdated);
+          _failed = false;
+        });
+    } catch (error) {
+      if (mounted)
+        setState(() {
+          _failed = true;
+          _message = error is ProfileImportError
+              ? error.message
+              : tr(TextId.subscriptionLoadFailed);
+        });
+    } finally {
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _loading = false;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(widget.source.host, overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: _busy || widget.onRefreshed == null ? null : _refresh,
+            icon: _loading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 16),
+            label: Text(tr(_busy ? TextId.loading : TextId.refresh)),
+          ),
+        ],
+      ),
+      if (_message != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            _message!,
+            style: TextStyle(color: _failed ? accent : muted),
+          ),
+        ),
+    ],
   );
 }

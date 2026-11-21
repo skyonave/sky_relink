@@ -537,6 +537,28 @@ enum TextId {
   importLabel("Импорт", "Import"),
   noProfiles("Профилей пока нет", "No profiles yet"),
   subscriptions("Подписки", "Subscriptions"),
+  refreshSubscription("Обновить подписку", "Refresh subscription"),
+  subscriptionUpdated("Подписка обновлена", "Subscription refreshed"),
+  subscriptionLinkRequired(
+    "Укажите ссылку на эту подписку один раз. Дальше она будет обновляться по кнопке.",
+    "Enter this subscription's link once. Future updates will use the refresh button.",
+  ),
+  subscriptionSourceMismatch(
+    "Это другая подписка. Укажите исходную ссылку.",
+    "This is a different subscription. Enter the original link.",
+  ),
+  activeProfileRemoved(
+    "Активный профиль удалён из подписки. Отключитесь и повторите обновление.",
+    "The active profile was removed from the subscription. Disconnect and refresh again.",
+  ),
+  profileChangeFailed(
+    "Не удалось переключить профиль",
+    "Could not switch profiles",
+  ),
+  profileAndRestoreFailed(
+    "Не удалось переключить профиль и восстановить прежнее подключение. Проверьте логи.",
+    "Could not switch profiles or restore the previous connection. Check Logs.",
+  ),
   individualProfiles("Отдельные профили", "Individual profiles"),
   removeProfileTitle("Удалить профиль?", "Delete profile?"),
   delete("Удалить", "Delete"),

@@ -32,10 +32,14 @@ class ConnectionPage extends StatelessWidget {
     this.handshakeMs,
     this.installStage,
     this.installProgress,
+    this.profiles = const [],
+    this.onSelected,
     super.key,
   });
 
   final Profile? profile;
+  final List<Profile> profiles;
+  final ValueChanged<Profile>? onSelected;
   final bool connected;
   final ConnectionCheck check;
   final VoidCallback onCheck;
@@ -96,40 +100,60 @@ class ConnectionPage extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Tooltip(
-                      message: profile?.endpoint ?? tr(TextId.chooseProfile),
-                      child: TextButton(
-                        onPressed: busy ? null : onChooseProfile,
-                        style: TextButton.styleFrom(
-                          alignment: Alignment.centerLeft,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          foregroundColor: foreground,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.dns_outlined,
-                              size: 16,
-                              color: muted,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                profile?.name ?? tr(TextId.chooseProfile),
-                                overflow: TextOverflow.ellipsis,
+                    child:
+                        profiles.length > 1 &&
+                            profile != null &&
+                            onSelected != null
+                        ? DesktopSelect<String>(
+                            label: tr(TextId.chooseProfile),
+                            value: profile.id,
+                            options: {
+                              for (final item in profiles) item.id: item.name,
+                            },
+                            onChanged: busy
+                                ? null
+                                : (id) => onSelected!(
+                                    profiles.firstWhere((p) => p.id == id),
+                                  ),
+                          )
+                        : Tooltip(
+                            message:
+                                profile?.endpoint ?? tr(TextId.chooseProfile),
+                            child: TextButton(
+                              onPressed: busy ? null : onChooseProfile,
+                              style: TextButton.styleFrom(
+                                alignment: Alignment.centerLeft,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                foregroundColor: foreground,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.dns_outlined,
+                                    size: 16,
+                                    color: muted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      profile?.name ?? tr(TextId.chooseProfile),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.chevron_right,
+                                    size: 15,
+                                    color: muted,
+                                  ),
+                                ],
                               ),
                             ),
-                            const Icon(
-                              Icons.chevron_right,
-                              size: 15,
-                              color: muted,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                          ),
                   ),
+                  const SizedBox(width: 8),
                   Visibility(
                     visible: !modeLoading,
                     maintainSize: true,

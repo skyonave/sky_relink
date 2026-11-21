@@ -18,6 +18,7 @@ import '../sessions/session.dart';
 import '../profiles/profile.dart';
 import '../profiles/profile_collection.dart';
 import '../profiles/profile_store.dart';
+import '../profiles/profile_import.dart';
 import '../profiles/profiles_page.dart';
 
 import '../ui/relink_theme.dart';
@@ -40,6 +41,7 @@ class RelinkApp extends StatelessWidget {
     this.modeStore,
     this.connectOnStartup = false,
     this.locale,
+    this.profileLoader = importProfiles,
     super.key,
   });
 
@@ -49,6 +51,7 @@ class RelinkApp extends StatelessWidget {
   final ConnectionModeStore? modeStore;
   final bool connectOnStartup;
   final RelinkLocale? locale;
+  final ProfileLoader profileLoader;
 
   @override
   Widget build(BuildContext context) => switch (locale) {
@@ -73,6 +76,7 @@ class RelinkApp extends StatelessWidget {
       modeStore,
       connectOnStartup,
       locale,
+      profileLoader,
     ),
   );
 }
@@ -85,6 +89,7 @@ class _ClientWindow extends StatefulWidget {
     this.modeStore,
     this.connectOnStartup,
     this.locale,
+    this.profileLoader,
   );
 
   final _TunnelResolver tunnelResolver;
@@ -93,6 +98,7 @@ class _ClientWindow extends StatefulWidget {
   final ConnectionModeStore? modeStore;
   final bool connectOnStartup;
   final RelinkLocale? locale;
+  final ProfileLoader profileLoader;
 
   @override
   State<_ClientWindow> createState() => _ClientWindowState();
@@ -112,6 +118,7 @@ class _ClientWindowState extends State<_ClientWindow> {
   Timer? _checkTimer;
   Timer? _trafficTimer;
   TunnelRuntime? _tunnel;
+  Profile? _connectedProfile;
   TunnelRuntime? _connecting;
   bool _cancellingConnection = false;
   TunnelTraffic? _traffic;
@@ -348,12 +355,63 @@ class _ClientWindowState extends State<_ClientWindow> {
     }
   }
 
-  void _selectProfile(Profile profile) {
+  Future<void> _selectProfile(Profile profile) async {
     if (profile.id == _selected?.id ||
         _busy ||
         _loadingProfiles ||
-        _tunnel != null)
+        _loadingMode)
       return;
+    final active = _tunnel;
+    if (active != null) {
+      final previous = _connectedProfile ?? _selected!;
+      await _runTunnelOperation(() async {
+        final next = _resolveRuntime(profile, _mode);
+        if (next == null) throw TunnelError(tr(TextId.profileUnavailable));
+        if (!await _ensureEngine(next) || !mounted) return;
+        await _stopTunnel(active);
+        try {
+          await _startTunnel(next, profile);
+          await _persistProfileSelection(profile);
+          _applyProfile(profile);
+        } catch (error) {
+          try {
+            // Never restore until the unsuccessful runtime has released its routes.
+            await _stopTunnel(next);
+            final restore = _resolveRuntime(previous, _mode);
+            if (restore == null)
+              throw StateError('Previous runtime unavailable');
+            _cancellingConnection = false;
+            await _startTunnel(restore, previous);
+          } catch (restoreError) {
+            _showError(error, tr(TextId.profileChangeFailed));
+            _showError(restoreError, tr(TextId.tunnelRestoreFailed));
+            throw TunnelError(tr(TextId.profileAndRestoreFailed));
+          }
+          _showError(error, tr(TextId.profileChangeFailed));
+        }
+      });
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _persistProfileSelection(profile);
+      if (mounted) _applyProfile(profile);
+    } catch (_) {
+      _showError(TunnelError(tr(TextId.profilesSaveFailed)), '');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _persistProfileSelection(Profile profile) async {
+    await _pendingSave;
+    await widget.profileStore?.save((
+      profiles: _profiles,
+      selectedId: profile.id,
+    ));
+  }
+
+  void _applyProfile(Profile profile) {
     _checkTimer?.cancel();
     setState(() {
       _selected = profile;
@@ -363,7 +421,43 @@ class _ClientWindowState extends State<_ClientWindow> {
       _handshakeMs = null;
       _error = null;
     });
-    _saveProfiles();
+  }
+
+  Future<void> _onRefreshed(
+    SubscriptionSource source,
+    List<Profile> incoming,
+  ) async {
+    if (_busy ||
+        _loadingProfiles ||
+        !_profiles.any((p) => p.subscription?.id == source.id)) {
+      throw ProfileImportError(tr(TextId.subscriptionLoadFailed));
+    }
+    final profiles = mergeProfiles(_profiles, incoming);
+    final selected = profiles.where((p) => p.id == _selected?.id).firstOrNull;
+    if (_tunnel != null && selected == null) {
+      throw ProfileImportError(tr(TextId.activeProfileRemoved));
+    }
+    final next = selected ?? incoming.first;
+    setState(() => _busy = true);
+    try {
+      await _pendingSave;
+      await widget.profileStore?.save((
+        profiles: profiles,
+        selectedId: next.id,
+      ));
+      if (!mounted) return;
+      setState(() {
+        _profiles = profiles;
+        _selected = next;
+        _check = ConnectionCheck.idle;
+        _handshakeMs = null;
+      });
+      _log(tr(TextId.subscriptionUpdated));
+    } catch (_) {
+      throw ProfileImportError(tr(TextId.profilesSaveFailed));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _onImported(List<Profile> profiles) {
@@ -496,6 +590,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     _log(tr(TextId.startingTunnel));
     await runtime.connect(profile);
     _tunnel = runtime;
+    _connectedProfile = profile;
     _log(tr(TextId.tunnelConnected));
     _trafficTimer = Timer.periodic(
       const Duration(seconds: 1),
@@ -509,6 +604,7 @@ class _ClientWindowState extends State<_ClientWindow> {
     await runtime.disconnect();
     _trafficTimer?.cancel();
     _tunnel = null;
+    _connectedProfile = null;
     _routedSessions = [];
     _traffic = null;
     _log(tr(TextId.tunnelDisconnected));
@@ -781,6 +877,10 @@ class _ClientWindowState extends State<_ClientWindow> {
                         error: _error,
                         onSelected: _selectProfile,
                         onImported: _onImported,
+                        onRefreshed: _onRefreshed,
+                        loader: widget.profileLoader,
+                        canRefresh:
+                            !_busy && !_loadingProfiles && !_loadingMode,
                         installationId: widget.profileStore?.installationId,
                         canImport:
                             !_busy && !_loadingProfiles && _tunnel == null,
@@ -788,6 +888,13 @@ class _ClientWindowState extends State<_ClientWindow> {
                     else
                       ConnectionPage(
                         profile: _selected,
+                        profiles: [
+                          for (final profile in _profiles)
+                            if (profile.subscription?.id ==
+                                _selected?.subscription?.id)
+                              profile,
+                        ],
+                        onSelected: _selectProfile,
                         mode: _mode,
                         modeLoading: _loadingMode,
                         rulesAvailable: _rulesAvailable,

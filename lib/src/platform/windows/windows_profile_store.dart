@@ -76,6 +76,7 @@ final class WindowsProfileStore implements ProfileStore {
           value['endpoint'] as String,
           protocolId: value['protocolId'] as String?,
           configuration: value['configuration'] as String?,
+          subscriptionUrl: value['subscriptionUrl'] as String?,
           subscription: switch (value['subscription']) {
             {'id': final String id, 'host': final String host} => (
               id: id,
@@ -105,6 +106,8 @@ final class WindowsProfileStore implements ProfileStore {
               'endpoint': p.endpoint,
               'protocolId': p.protocolId,
               'configuration': p.configuration,
+              if (p.subscriptionUrl != null)
+                'subscriptionUrl': p.subscriptionUrl,
               if (p.subscription case final source?)
                 'subscription': {'id': source.id, 'host': source.host},
               'settings': p.settings,

@@ -9,6 +9,7 @@ final class Profile {
     this.protocolId,
     this.configuration,
     this.subscription,
+    this.subscriptionUrl,
     this.settings = const {},
     this.credentials = const {},
   });
@@ -20,6 +21,8 @@ final class Profile {
   final String? protocolId;
   final String? configuration;
   final SubscriptionSource? subscription;
+  // Bearer URL stored only in the encrypted profile store, never in logs.
+  final String? subscriptionUrl;
   final Map<String, String> settings;
   final Map<String, String> credentials;
 }
