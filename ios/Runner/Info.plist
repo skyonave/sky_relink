@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>RelinkVPNKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)dev.skyonet.skyRelink.vpn</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a QR code to import a Sky Relink profile.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

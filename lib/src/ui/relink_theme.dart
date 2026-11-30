@@ -116,3 +116,53 @@ class Panel extends StatelessWidget {
     child: Padding(padding: padding, child: child),
   );
 }
+
+ThemeData mobileRelinkTheme() {
+  final desktop = relinkTheme();
+  final shape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(12),
+    side: const BorderSide(color: border),
+  );
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    fontFamily: terminalFont,
+    colorScheme: desktop.colorScheme,
+    scaffoldBackgroundColor: background,
+    dividerTheme: desktop.dividerTheme,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: background,
+      foregroundColor: foreground,
+      centerTitle: false,
+    ),
+    cardTheme: CardThemeData(
+      color: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: shape,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: chrome,
+      indicatorColor: raised,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => controlTextStyle.copyWith(
+          color: states.contains(WidgetState.selected) ? accent : muted,
+        ),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        textStyle: controlTextStyle.copyWith(fontSize: 18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        textStyle: controlTextStyle.copyWith(fontSize: 18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    ),
+  );
+}

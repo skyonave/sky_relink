@@ -12,3 +12,11 @@ The Windows x64 installer includes the components below. Each component keeps it
 | PxPlus IBM VGA8 by VileR | [The Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) | [CC BY-SA 4.0](assets/fonts/LICENSE-IBM-VGA.txt) |
 
 The installer ships the upstream mihomo and sing-box executables unchanged. See [package_proxy.ps1](tool/package_proxy.ps1) for their pinned checksums. The AmneziaWG DLL includes the [Relink bridge](windows/engine/relink_awg_bridge.go) and [Wintun recovery patch](windows/engine/relink_wintun_recovery.patch).
+
+## Android
+
+Android packages [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo/tree/v1.19.34) with its Android app integration and [sing-box v1.14.4](https://github.com/SagerNet/sing-box/tree/v1.14.4) with its pinned Cronet/NaiveProxy library. See the licenses in the APK assets and the source revisions in [the Android engine build script](tool/build_android_cores.py).
+
+## iOS and macOS
+
+The PacketTunnel extension uses mihomo v1.19.34, sing-box v1.14.4 and the Cronet archive for the selected Apple SDK and CPU. The module versions and checksums are in [go.mod](apple/core/go.mod) and [go.sum](apple/core/go.sum). Upstream licenses are the same as for the Android cores. The app and extension share no profile files. On iOS the system VPN configuration also holds an encrypted copy protected by a device-only Keychain key. On macOS the host passes the configuration in memory.

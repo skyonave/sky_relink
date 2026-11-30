@@ -1,7 +1,7 @@
 name: sky_relink
 description: "A desktop and mobile client for VPN and proxy profiles."
 publish_to: 'none'
-version: 0.3.2
+version: 0.4.0
 
 environment:
   sdk: ^3.13.7
@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  mobile_scanner: ^7.5.0
 
 dev_dependencies:
   ffi: ^2.1.0
@@ -23,6 +24,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/brand/sky.png
     - assets/fonts/ATTRIBUTION.txt
     - assets/fonts/LICENSE-IBM-VGA.txt
   fonts:

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'src/app/relink_app.dart';
+import 'src/profiles/protected_profile_store.dart';
 import 'src/advanced/advanced_app.dart';
 import 'src/platform/windows/windows_profile_store.dart';
 import 'src/platform/windows/connection_mode_store.dart';
@@ -13,10 +14,16 @@ import 'src/localization/relink_locale.dart';
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   final localAppData = Platform.environment['LOCALAPPDATA'];
+  final directory = (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)
+      ? await const MethodChannel('dev.skyonet.sky_relink/profile_storage')
+            .invokeMethod<String>('directory')
+      : null;
   final locale = RelinkLocale(
     file: Platform.isWindows && localAppData != null
         ? File('$localAppData\\SkyRelink\\language')
-        : null,
+        : directory == null
+        ? null
+        : File.fromUri(Directory(directory).uri.resolve('language')),
   );
   await locale.load();
   if (arguments.contains('--advanced')) {
@@ -34,7 +41,9 @@ Future<void> main(List<String> arguments) async {
       modeStore: Platform.isWindows ? const ConnectionModeStore() : null,
       profileStore: Platform.isWindows && localAppData != null
           ? WindowsProfileStore(localAppData)
-          : null,
+          : directory == null
+          ? null
+          : ProtectedProfileStore(Directory(directory)),
     ),
   );
   if (Platform.isWindows) {

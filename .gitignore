@@ -50,3 +50,5 @@ app.*.map.json
 /docs/
 /AGENTS.md
 /angets.md
+
+/android/app/src/main/jniLibs/

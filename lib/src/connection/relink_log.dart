@@ -25,3 +25,27 @@ final class RelinkLog {
   String get formatted =>
       '$timeLabel  ${level.name.toUpperCase()}  ${source.label}  $message';
 }
+
+final _declaredLogLevel = RegExp(
+  r'(?:^|\s)level="?(trace|debug|info|warning|warn|error|fatal|panic)\b',
+  caseSensitive: false,
+);
+
+LogLevel engineLogLevel(String message) {
+  final declared = _declaredLogLevel
+      .firstMatch(message)
+      ?.group(1)
+      ?.toLowerCase();
+  if (declared != null) {
+    return switch (declared) {
+      'trace' || 'debug' => LogLevel.debug,
+      'warning' || 'warn' => LogLevel.warning,
+      'error' || 'fatal' || 'panic' => LogLevel.error,
+      _ => LogLevel.info,
+    };
+  }
+  final lower = message.toLowerCase();
+  if (lower.contains('error') || lower.contains('fatal')) return LogLevel.error;
+  if (lower.contains('warn')) return LogLevel.warning;
+  return LogLevel.info;
+}

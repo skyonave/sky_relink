@@ -207,12 +207,7 @@ final class WindowsRoutingRuntime
       for (final secret in _secrets) {
         sanitized = sanitized.replaceAll(secret, '[redacted]');
       }
-      final lower = sanitized.toLowerCase();
-      final level = lower.contains('error') || lower.contains('fatal')
-          ? LogLevel.error
-          : lower.contains('warn')
-          ? LogLevel.warning
-          : LogLevel.info;
+      final level = engineLogLevel(sanitized);
       if (_coreLogs.length >= 160) _coreLogs.removeAt(0);
       _coreLogs.add(RelinkLog.now(source, level, sanitized));
     }

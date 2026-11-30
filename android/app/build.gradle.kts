@@ -29,6 +29,9 @@ android {
         versionName = flutter.versionName
     }
 
+    packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols.addAll(listOf("**/libmihomo.so", "**/libsingbox.so", "**/libtunexec.so"))
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -47,3 +50,20 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+
+// Avoid packaging a functioning UI with missing native engines on a clean checkout.
+val verifyVpnEngines by tasks.registering {
+    doLast {
+        val abis = mapOf("android-arm" to "armeabi-v7a", "android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+        val platforms = providers.gradleProperty("target-platform").orNull?.split(",") ?: abis.keys
+        for (abi in platforms.mapNotNull(abis::get)) {
+            for (engine in listOf("mihomo", "singbox", "tunexec")) {
+                check(file("src/main/jniLibs/$abi/lib$engine.so").isFile) {
+                    "Missing Android engine $engine for $abi. Run tool/build_android_cores.py for mihomo and sing-box."
+                }
+            }
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(verifyVpnEngines) }

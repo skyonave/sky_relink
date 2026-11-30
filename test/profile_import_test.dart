@@ -19,6 +19,28 @@ AllowedIPs = 10.66.0.0/24
 ''';
 
 void main() {
+  test('VLESS QR preserves XHTTP and REALITY fields', () async {
+    const link =
+        'vless://12345678-1234-4321-8123-001122334455@[2001:db8::1]:8443?type=xhttp&security=reality&pbk=fixture&sid=12ab&sni=example.test&path=%2Ftest&mode=auto#My%20node';
+    final profile = (await importProfiles(link)).single;
+    expect(profile.endpoint, '[2001:db8::1]:8443');
+    expect(profile.name, 'My node');
+    expect(profile.credentials['shortId'], '12ab');
+    expect(jsonDecode(profile.settings['xhttpOptions']!)['path'], '/test');
+    expect(
+      await importProfiles(link.replaceFirst('#My', '#Other'))
+          .then((p) => p.single.id),
+      profile.id,
+    );
+    await expectLater(
+      importProfiles(link.replaceFirst('type=xhttp', 'type=unknown')),
+      throwsFormatException,
+    );
+    await expectLater(
+      importProfiles(link.replaceFirst('&sid=', '&extra=unknown&sid=')),
+      throwsFormatException,
+    );
+  });
   test('Mixed subscriptions retain each granted profile', () {
     final profiles = decodeSubscription(
       jsonEncode({

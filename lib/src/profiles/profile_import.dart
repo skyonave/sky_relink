@@ -38,6 +38,7 @@ Future<List<Profile>> importProfiles(
     ];
   }
   final uri = Uri.tryParse(text);
+  if (uri?.scheme == 'vless') return [_vlessProfile(uri!)];
   if (uri == null ||
       uri.scheme != 'https' ||
       uri.host.isEmpty ||
@@ -101,6 +102,85 @@ Future<List<Profile>> importProfiles(
   } finally {
     client.close(force: true);
   }
+}
+
+Profile _vlessProfile(Uri uri) {
+  const invalid = FormatException('Invalid or unsupported VLESS link');
+  if (uri.host.isEmpty ||
+      !uri.hasPort ||
+      uri.port < 1 ||
+      uri.port > 65535 ||
+      uri.path.isNotEmpty ||
+      !RegExp(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
+          .hasMatch(uri.userInfo))
+    throw invalid;
+  final q = uri.queryParameters;
+  final transport = switch (q['type'] ?? 'tcp') {
+    'tcp' => 'TCP',
+    'ws' => 'WebSocket',
+    'grpc' => 'gRPC',
+    'xhttp' => 'XHTTP',
+    _ => throw invalid,
+  };
+  final security = switch (q['security'] ?? 'none') {
+    'none' => 'None',
+    'reality' => 'REALITY',
+    'tls' => 'TLS',
+    _ => throw invalid,
+  };
+  final allowed = {
+    'type',
+    'security',
+    'encryption',
+    'flow',
+    if (security != 'None') ...{'sni', 'fp', 'alpn'},
+    if (security == 'REALITY') ...{'pbk', 'sid'},
+    if (transport == 'WebSocket' || transport == 'XHTTP') ...{'path', 'host'},
+    if (transport == 'gRPC') 'serviceName',
+    if (transport == 'XHTTP') 'mode',
+  };
+  if (uri.queryParametersAll.entries.any(
+        (e) => !allowed.contains(e.key) || e.value.length != 1,
+      ) ||
+      (q['encryption'] ?? 'none') != 'none' ||
+      !{'', 'xtls-rprx-vision'}.contains(q['flow'] ?? '') ||
+      (transport == 'gRPC' && (q['serviceName'] ?? '').isEmpty) ||
+      (security == 'REALITY' &&
+          ((q['pbk'] ?? '').isEmpty || (q['sni'] ?? '').isEmpty)))
+    throw invalid;
+  return Profile(
+    'local-vless:${sha256.convert(utf8.encode(uri.removeFragment().toString()))}',
+    uri.fragment.isEmpty ? uri.host : Uri.decodeComponent(uri.fragment),
+    'VLESS',
+    Uri(scheme: 'tcp', host: uri.host, port: uri.port).authority,
+    protocolId: 'vless',
+    settings: {
+      'transport': transport,
+      'security': security,
+      if ((q['flow'] ?? '').isNotEmpty) 'flow': q['flow']!,
+      if (security != 'None')
+        'serverName': (q['sni'] ?? '').isEmpty ? uri.host : q['sni']!,
+      if (q['fp'] != null) 'clientFingerprint': q['fp']!,
+      if (q['alpn'] != null) 'clientAlpn': q['alpn']!.split(',').join('\n'),
+      if (transport == 'WebSocket') 'websocketPath': q['path'] ?? '/',
+      if (transport == 'WebSocket' && q['host'] != null)
+        'websocketHost': q['host']!,
+      if (transport == 'gRPC') 'grpcServiceName': q['serviceName']!,
+      if (transport == 'XHTTP')
+        'xhttpOptions': jsonEncode({
+          'path': q['path'] ?? '/',
+          'mode': q['mode'] ?? 'auto',
+          if (q['host'] != null) 'host': q['host'],
+        }),
+    },
+    credentials: {
+      'uuid': uri.userInfo,
+      if (security == 'REALITY') ...{
+        'publicKey': q['pbk']!,
+        'shortId': q['sid'] ?? '',
+      },
+    },
+  );
 }
 
 final class ProfileImportError implements Exception {

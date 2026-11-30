@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'qr_scanner_page.dart';
+
 import 'package:flutter/material.dart';
 
 import '../localization/relink_strings.dart';
@@ -38,6 +42,7 @@ class ProfilesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
     final groups = <SubscriptionSource, List<Profile>>{};
     final manual = <Profile>[];
     for (final profile in profiles) {
@@ -55,35 +60,86 @@ class ProfilesPage extends StatelessWidget {
             Expanded(
               child: Text(
                 tr(TextId.profiles),
-                style: const TextStyle(fontSize: 24),
+                style: TextStyle(fontSize: mobile ? 34 : 24),
               ),
             ),
-            OutlinedButton.icon(
-              onPressed: canImport
-                  ? () async {
-                      final imported = await showDialog<List<Profile>>(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (context) =>
-                            _ImportDialog(installationId, loader: loader),
-                      );
-                      if (imported != null && context.mounted)
-                        onImported(imported);
-                    }
-                  : null,
-              icon: const Icon(Icons.add, size: 16),
-              label: Text(tr(TextId.importLabel)),
-            ),
+            if (!mobile)
+              OutlinedButton.icon(
+                onPressed: canImport
+                    ? () => startProfileImport(
+                        context,
+                        loader,
+                        installationId,
+                        onImported,
+                      )
+                    : null,
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(tr(TextId.importLabel)),
+              ),
+            if (mobile && profiles.isNotEmpty)
+              IconButton.filled(
+                tooltip: tr(TextId.addProfile),
+                onPressed: canImport
+                    ? () => chooseMobileImport(
+                        context,
+                        loader,
+                        installationId,
+                        onImported,
+                      )
+                    : null,
+                icon: const Icon(Icons.add),
+              ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         if (error case final message?)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(message, style: const TextStyle(color: accent)),
           ),
         if (profiles.isEmpty)
-          Text(tr(TextId.noProfiles), style: const TextStyle(color: muted)),
+          if (mobile)
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.folder_copy_outlined,
+                      size: 36,
+                      color: accent,
+                    ),
+                    const SizedBox(height: 22),
+                    Text(
+                      tr(TextId.noProfiles),
+                      style: const TextStyle(fontSize: 25),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      tr(TextId.profileLibraryHint),
+                      style: const TextStyle(color: muted, fontSize: 17),
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: canImport
+                          ? () => chooseMobileImport(
+                              context,
+                              loader,
+                              installationId,
+                              onImported,
+                            )
+                          : null,
+                      icon: const Icon(Icons.add),
+                      label: Text(tr(TextId.addProfile)),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Text(tr(TextId.noProfiles), style: const TextStyle(color: muted)),
         if (groups.isNotEmpty) ...[
           Text(tr(TextId.subscriptions), style: const TextStyle(color: muted)),
           for (final entry in groups.entries) ...[
@@ -158,13 +214,87 @@ class ProfilesPage extends StatelessWidget {
   }
 }
 
+Future<void> chooseMobileImport(
+  BuildContext context,
+  ProfileLoader loader,
+  Future<String> Function()? installationId,
+  ValueChanged<List<Profile>> onImported,
+) async {
+  final scan = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    backgroundColor: surface,
+    builder: (sheet) => SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                tr(TextId.addProfile),
+                style: const TextStyle(fontSize: 25),
+              ),
+            ),
+            for (final (camera, icon, title) in [
+              (true, Icons.qr_code_scanner, TextId.scanQr),
+              (false, Icons.link, TextId.profileSource),
+            ])
+              ListTile(
+                leading: Icon(icon, color: accent),
+                title: Text(tr(title)),
+                onTap: () => Navigator.pop(sheet, camera),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (scan != null && context.mounted)
+    await startProfileImport(
+      context,
+      loader,
+      installationId,
+      onImported,
+      scan: scan,
+    );
+}
+
+Future<void> startProfileImport(
+  BuildContext context,
+  ProfileLoader loader,
+  Future<String> Function()? installationId,
+  ValueChanged<List<Profile>> onImported, {
+  bool scan = false,
+}) async {
+  final initial = scan
+      ? await Navigator.of(
+          context,
+        ).push<String>(MaterialPageRoute(builder: (_) => const QrScannerPage()))
+      : '';
+  if (initial == null || !context.mounted) return;
+  final result = await showDialog<List<Profile>>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        _ImportDialog(installationId, loader: loader, initial: initial),
+  );
+  if (result != null && context.mounted) onImported(result);
+}
+
 class _ImportDialog extends StatefulWidget {
   const _ImportDialog(
     this.installationId, {
     this.source,
+    this.initial = '',
     this.loader = importProfiles,
   });
   final Future<String> Function()? installationId;
+  final String initial;
   final SubscriptionSource? source;
   final ProfileLoader loader;
 
@@ -173,9 +303,20 @@ class _ImportDialog extends StatefulWidget {
 }
 
 class _ImportDialogState extends State<_ImportDialog> {
-  String _input = '';
+  late String _input = widget.initial;
   String? _error;
   bool _busy = false;
+
+  String _scanLabel(String input) {
+    if (input.startsWith('[Interface]')) return 'AmneziaWG';
+    final url = Uri.tryParse(input);
+    if (url != null &&
+        {'vless', 'https'}.contains(url.scheme) &&
+        url.host.isNotEmpty) {
+      return '${url.scheme == 'vless' ? 'VLESS' : 'Sky UI'} · ${url.host}';
+    }
+    return 'QR';
+  }
 
   Future<void> _submit() async {
     setState(() {
@@ -228,22 +369,52 @@ class _ImportDialogState extends State<_ImportDialog> {
       ),
       content: SizedBox(
         width: 320,
-        child: TextField(
-          enabled: !_busy,
-          onChanged: (value) => setState(() => _input = value),
-          minLines: 3,
-          maxLines: 4,
-          style: controlTextStyle,
-          decoration: InputDecoration(
-            hintText: tr(TextId.linkOrConfiguration),
-            helperText: widget.source == null
-                ? null
-                : tr(TextId.subscriptionLinkRequired),
-            helperMaxLines: 4,
-            errorText: _error,
-            errorMaxLines: 3,
-          ),
-        ),
+        child: widget.initial.isNotEmpty
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.qr_code_2, color: accent),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _scanLabel(widget.initial),
+                          style: const TextStyle(fontSize: 20),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              )
+            : TextFormField(
+                initialValue: widget.initial,
+                enabled: !_busy,
+                onChanged: (value) => setState(() => _input = value),
+                minLines: 3,
+                maxLines: 4,
+                style: controlTextStyle,
+                decoration: InputDecoration(
+                  hintText: tr(TextId.linkOrConfiguration),
+                  helperText: widget.source == null
+                      ? null
+                      : tr(TextId.subscriptionLinkRequired),
+                  helperMaxLines: 4,
+                  errorText: _error,
+                  errorMaxLines: 3,
+                ),
+              ),
       ),
       actions: [
         OutlinedButton(

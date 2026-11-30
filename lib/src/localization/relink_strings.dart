@@ -25,6 +25,58 @@ String tr(TextId id, [List<Object?> arguments = const []]) {
 }
 
 enum TextId {
+  vpnPermissionRequired(
+    'Разрешите добавление VPN-конфигурации в системе.',
+    'Allow the system to add the VPN configuration.',
+  ),
+  appRoutes('Правила приложений', 'App routing'),
+  onlyCheckedVpn(
+    'Только отмеченные приложения используют VPN.',
+    'Only selected apps use the VPN.',
+  ),
+  checkedDirect(
+    'Отмеченные приложения выходят напрямую.',
+    'Selected apps connect directly.',
+  ),
+  findApp('Название или пакет приложения', 'App name or package'),
+  endpointDnsFailed(
+    'Не удалось определить адрес сервера.',
+    'Could not resolve the server address.',
+  ),
+  checkRefused('Соединение отклонено.', 'The connection was refused.'),
+  checkTimedOut('Истекло время ожидания ответа.', 'The request timed out.'),
+  noProbeResponse(
+    'Проверочные сайты не ответили через профиль.',
+    'The check sites did not respond through this profile.',
+  ),
+  noPhysicalNetwork('Ожидаем подключения к сети', 'Waiting for a network'),
+  probeDetails('{0} · {1} мс', '{0} · {1} ms'),
+  otherProfiles('Все профили', 'All profiles'),
+  androidVpnFailure(
+    'Не удалось запустить VPN ({0}).',
+    'Could not start VPN ({0}).',
+  ),
+  androidUnsupported(
+    'Этот протокол пока недоступен на устройстве.',
+    'This protocol is not available on this device yet.',
+  ),
+  addProfile('Добавить профиль', 'Add profile'),
+  selectedMobileProfile('Текущий профиль', 'Current profile'),
+  profileLibraryHint(
+    'Добавьте подписку или отдельный профиль.',
+    'Add a subscription or an individual profile.',
+  ),
+  scanQr('Сканировать QR-код', 'Scan QR code'),
+  openCameraSettings(
+    'Разрешите доступ к камере в настройках приложения.',
+    'Allow camera access in app settings.',
+  ),
+  cameraUnavailable('Не удалось открыть камеру.', 'Could not open the camera.'),
+  profileSource('Ссылка или конфигурация', 'Link or configuration'),
+  mobileTunnelUnavailable(
+    'В этой сборке доступны импорт и выбор профилей. Мобильный туннель пока недоступен.',
+    'You can import and select profiles in this build. The mobile tunnel is not available yet.',
+  ),
   language('Язык', 'Language'),
   languageSaveFailed(
     'Не удалось сохранить язык.',
@@ -563,8 +615,8 @@ enum TextId {
   removeProfileTitle("Удалить профиль?", "Delete profile?"),
   delete("Удалить", "Delete"),
   importInputRequired(
-    "Вставьте ссылку Sky UI или конфигурацию AmneziaWG.",
-    "Paste a Sky UI link or an AmneziaWG configuration.",
+    "Введите ссылку подписки Sky UI, ссылку VLESS или конфигурацию AmneziaWG.",
+    "Enter a Sky UI subscription link, a VLESS link or an AmneziaWG configuration.",
   ),
   subscriptionLoadFailed(
     "Не удалось загрузить подписку.",

@@ -7,14 +7,17 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../localization/relink_strings.dart';
 import '../connection/connection_page.dart';
+import '../connection/mobile_tunnel_status.dart';
 import '../advanced/advanced_state.dart';
 import '../connection/relink_log.dart';
 import '../connection/tunnel_runtime.dart';
 import '../platform/windows/awg_runtime.dart';
+import '../platform/native/native_vpn_runtime.dart';
 import '../platform/windows/routing_runtime.dart';
 import '../platform/windows/connection_mode_store.dart';
 import '../sessions/session.dart';
 
+import '../platform/android/app_routing_page.dart';
 import '../profiles/profile.dart';
 import '../profiles/profile_collection.dart';
 import '../profiles/profile_store.dart';
@@ -65,7 +68,7 @@ class RelinkApp extends StatelessWidget {
   Widget _app() => MaterialApp(
     title: 'Sky Relink',
     debugShowCheckedModeBanner: false,
-    theme: relinkTheme(),
+    theme: NativeVpnRuntime.available ? mobileRelinkTheme() : relinkTheme(),
     locale: Locale(locale?.language.code ?? 'ru'),
     supportedLocales: const [Locale('ru'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -104,7 +107,8 @@ class _ClientWindow extends StatefulWidget {
   State<_ClientWindow> createState() => _ClientWindowState();
 }
 
-class _ClientWindowState extends State<_ClientWindow> {
+class _ClientWindowState extends State<_ClientWindow>
+    with WidgetsBindingObserver {
   static const _window = MethodChannel('dev.skyonet.sky_relink/window');
   late List<Profile> _profiles = widget.profileStore == null
       ? previewProfiles
@@ -145,7 +149,9 @@ class _ClientWindowState extends State<_ClientWindow> {
       canRouteProfile(_selected);
 
   TunnelRuntime? _resolveRuntime(Profile profile, ConnectionMode mode) =>
-      mode == ConnectionMode.rules
+      NativeVpnRuntime.available
+      ? (NativeVpnRuntime.supports(profile) ? NativeVpnRuntime() : null)
+      : mode == ConnectionMode.rules
       ? widget.routingResolver?.call(profile, _record) ??
             (canRouteProfile(profile)
                 ? WindowsRoutingRuntime(_record, profile: profile)
@@ -177,6 +183,7 @@ class _ClientWindowState extends State<_ClientWindow> {
   @override
   void initState() {
     super.initState();
+    if (NativeVpnRuntime.available) WidgetsBinding.instance.addObserver(this);
     if (Platform.isWindows) unawaited(_loadBuildVersion());
     _appLogs.add(
       RelinkLog.now(LogSource.relink, LogLevel.info, tr(TextId.appStarted)),
@@ -213,8 +220,71 @@ class _ClientWindowState extends State<_ClientWindow> {
       if (_loadingMode) _loadMode() else Future.value(false),
       if (_loadingProfiles) _loadProfiles() else Future.value(false),
     ]);
-    if (mounted && widget.connectOnStartup && modeLoaded && selectedLoaded) {
+    await _syncNativeTunnel();
+    if (mounted &&
+        _tunnel == null &&
+        widget.connectOnStartup &&
+        modeLoaded &&
+        selectedLoaded) {
       await _toggleConnection(automatic: true);
+    }
+  }
+
+  bool _syncingNative = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_syncNativeTunnel());
+  }
+
+  Future<void> _syncNativeTunnel() async {
+    if (!NativeVpnRuntime.available ||
+        _syncingNative ||
+        _busy ||
+        _loadingProfiles ||
+        !mounted)
+      return;
+    _syncingNative = true;
+    try {
+      var state = await NativeVpnRuntime.status();
+      while (mounted &&
+          !_busy &&
+          const {'starting', 'stopping'}.contains(state['phase'])) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        state = await NativeVpnRuntime.status();
+      }
+      if (!mounted || _busy) return;
+      if (const {'connected', 'recovering'}.contains(state['phase'])) {
+        final profile = _profiles.where((p) => p.id == state['id']).firstOrNull;
+        if (profile == null ||
+            (_tunnel != null && _connectedProfile?.id == profile.id))
+          return;
+        final active = NativeVpnRuntime();
+        _trafficTimer?.cancel();
+        setState(() {
+          _tunnel = active;
+          _connectedProfile = profile;
+          _selected = profile;
+          _traffic = active.readTraffic(state);
+          _error = null;
+        });
+        _trafficTimer = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => _readTraffic(active),
+        );
+      } else if (_tunnel is NativeVpnRuntime) {
+        _trafficTimer?.cancel();
+        setState(() {
+          _tunnel = null;
+          _connectedProfile = null;
+          _traffic = null;
+        });
+      }
+    } on PlatformException catch (error) {
+      if (mounted)
+        _showError(TunnelError(tr(TextId.androidVpnFailure, [error.code])), '');
+    } finally {
+      _syncingNative = false;
     }
   }
 
@@ -747,7 +817,25 @@ class _ClientWindowState extends State<_ClientWindow> {
     if (_sampling) return;
     _sampling = true;
     try {
-      final traffic = await runtime.traffic();
+      final snapshot = runtime is NativeVpnRuntime
+          ? await NativeVpnRuntime.status()
+          : null;
+      if (snapshot?['phase'] == 'stopping' || snapshot?['phase'] == 'starting')
+        return;
+      if (snapshot?['phase'] == 'idle') {
+        if (mounted && _tunnel == runtime && !_busy) {
+          _trafficTimer?.cancel();
+          setState(() {
+            _tunnel = null;
+            _connectedProfile = null;
+            _traffic = null;
+          });
+        }
+        return;
+      }
+      final traffic = snapshot != null && runtime is NativeVpnRuntime
+          ? runtime.readTraffic(snapshot)
+          : await runtime.traffic();
       if (mounted && _tunnel == runtime) setState(() => _traffic = traffic);
     } catch (error) {
       if (mounted && _tunnel == runtime && !_busy) {
@@ -806,136 +894,445 @@ class _ClientWindowState extends State<_ClientWindow> {
   void dispose() {
     _checkTimer?.cancel();
     _trafficTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _window.setMethodCallHandler(null);
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const WindowHeader(),
-              const Divider(),
-              ColoredBox(
-                color: chrome,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+  Widget _profileList() => ProfilesPage(
+    profiles: _profiles,
+    selectedId: _selected?.id,
+    canDelete: _canDeleteProfile,
+    onDeleted: _deleteProfile,
+    error: _error,
+    onSelected: _selectProfile,
+    onImported: _onImported,
+    onRefreshed: _onRefreshed,
+    loader: widget.profileLoader,
+    canRefresh: !_busy && !_loadingProfiles && !_loadingMode,
+    installationId: widget.profileStore?.installationId,
+    canImport: !_busy && !_loadingProfiles && _tunnel == null,
+  );
+
+  Future<void> _quickProfile() async {
+    final current = _selected;
+    if (current == null) return _openProfiles();
+    final siblings = _profiles.where(
+      (p) => p.subscription?.id == current.subscription?.id,
+    );
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          for (final p in siblings)
+            ListTile(
+              title: Text(p.name),
+              subtitle: Text(p.protocol),
+              selected: p.id == current.id,
+              trailing: p.id == current.id ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(context, p.id),
+            ),
+          ListTile(
+            leading: const Icon(Icons.folder_open),
+            title: Text(tr(TextId.otherProfiles)),
+            onTap: () => Navigator.pop(context, ''),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice.isEmpty) return _openProfiles();
+    final profile = _profiles.where((p) => p.id == choice).firstOrNull;
+    if (profile != null) await _selectProfile(profile);
+  }
+
+  Future<void> _editAppRoutes() async {
+    final edit = await Navigator.push<RouteEdit>(
+      context,
+      MaterialPageRoute(builder: (_) => const AppRoutingPage()),
+    );
+    if (!mounted || edit == null || _busy) return;
+    if (edit.before.direct == edit.after.direct &&
+        edit.before.packages.length == edit.after.packages.length &&
+        edit.before.packages.containsAll(edit.after.packages))
+      return;
+    await _runTunnelOperation(() async {
+      final active = _tunnel;
+      final profile = _connectedProfile;
+      try {
+        await edit.after.save();
+      } on PlatformException {
+        throw TunnelError(tr(TextId.rulesSaveFailed));
+      }
+      if (active == null || profile == null) return;
+      try {
+        await _stopTunnel(active);
+        await _startTunnel(NativeVpnRuntime(), profile);
+      } catch (_) {
+        await edit.before.save();
+        if (_tunnel == null && mounted)
+          await _startTunnel(NativeVpnRuntime(), profile);
+        rethrow;
+      }
+    });
+  }
+
+  Widget _mobilePage() {
+    final profile = _selected;
+    final native = _tunnel is NativeVpnRuntime
+        ? _tunnel as NativeVpnRuntime
+        : null;
+    final health = native?.latest;
+    final checkedAt = health?['checkedAt'];
+    final delay = health?['delay'];
+    final navigation = NavigationBar(
+      backgroundColor: Platform.isIOS ? Colors.transparent : chrome,
+      height: Platform.isIOS ? 64 : 72,
+      selectedIndex: _section.index,
+      onDestinationSelected: (index) =>
+          setState(() => _section = _Section.values[index]),
+      destinations: [
+        NavigationDestination(
+          icon: const Icon(Icons.power_settings_new),
+          label: tr(TextId.connection),
+        ),
+        NavigationDestination(
+          icon: const Icon(Icons.dns_outlined),
+          label: tr(TextId.profiles),
+        ),
+      ],
+    );
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            Image.asset(
+              'assets/brand/sky.png',
+              width: 34,
+              height: 34,
+              excludeFromSemantics: true,
+            ),
+            const SizedBox(width: 10),
+            const Text('Sky Relink', style: TextStyle(fontSize: 27)),
+          ],
+        ),
+        actions: [
+          if (widget.locale case final preference?)
+            PopupMenuButton<RelinkLanguage>(
+              tooltip: tr(TextId.language),
+              icon: const Icon(Icons.language),
+              onSelected: preference.select,
+              itemBuilder: (_) => [
+                for (final lang in RelinkLanguage.values)
+                  CheckedPopupMenuItem(
+                    value: lang,
+                    checked: preference.language == lang,
+                    child: Text(lang.label),
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _SectionButton(
-                          label: tr(TextId.connection),
-                          icon: Icons.power_settings_new,
-                          selected: _section == _Section.connection,
-                          onPressed: () =>
-                              setState(() => _section = _Section.connection),
+              ],
+            ),
+        ],
+      ),
+      body: Row(
+        children: [
+          if (Platform.isMacOS)
+            NavigationRail(
+              selectedIndex: _section.index,
+              labelType: NavigationRailLabelType.all,
+              onDestinationSelected: (i) =>
+                  setState(() => _section = _Section.values[i]),
+              destinations: [
+                NavigationRailDestination(
+                  icon: const Icon(Icons.power_settings_new),
+                  label: Text(tr(TextId.connection)),
+                ),
+                NavigationRailDestination(
+                  icon: const Icon(Icons.dns_outlined),
+                  label: Text(tr(TextId.profiles)),
+                ),
+              ],
+            ),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+                    children: [
+                      if (_section == _Section.connection) ...[
+                        Text(
+                          tr(TextId.connection),
+                          style: const TextStyle(fontSize: 34, height: 1.12),
                         ),
-                        const SizedBox(width: 6),
-                        _SectionButton(
-                          label: tr(TextId.profiles),
-                          icon: Icons.dns_outlined,
-                          selected: _section == _Section.profiles,
-                          onPressed: _openProfiles,
+                        const SizedBox(height: 18),
+                        MobileTunnelStatus(
+                          connected: _tunnel != null,
+                          busy: _busy,
+                          verified: health?['health'] == 'ok',
+                          recovering:
+                              native != null && _traffic?.recovering == true,
+                          supported:
+                              profile == null ||
+                              NativeVpnRuntime.supports(profile),
+                          onPressed:
+                              _busy || _loadingProfiles || profile == null
+                              ? null
+                              : _toggleConnection,
                         ),
-                        if (Platform.isWindows) ...[
-                          const SizedBox(width: 6),
-                          _SectionButton(
-                            label: tr(TextId.advanced),
-                            icon: Icons.more_horiz,
-                            selected: false,
-                            onPressed: _openAdvanced,
+                        if (native != null)
+                          ListTile(
+                            title: Text(
+                              NativeVpnRuntime.describeHealth(
+                                health?['health'],
+                              ),
+                            ),
+                            subtitle: checkedAt is int
+                                ? Text(
+                                    delay is int
+                                        ? tr(TextId.probeDetails, [
+                                            TimeOfDay.fromDateTime(
+                                              DateTime.fromMillisecondsSinceEpoch(
+                                                checkedAt,
+                                              ),
+                                            ).format(context),
+                                            delay,
+                                          ])
+                                        : TimeOfDay.fromDateTime(
+                                            DateTime.fromMillisecondsSinceEpoch(
+                                              checkedAt,
+                                            ),
+                                          ).format(context),
+                                  )
+                                : null,
+                            trailing: TextButton(
+                              onPressed: _busy || _traffic?.recovering == true
+                                  ? null
+                                  : _runCheck,
+                              child: Text(tr(TextId.check)),
+                            ),
                           ),
-                        ],
-                      ],
-                    ),
+                        const SizedBox(height: 26),
+                        Text(
+                          tr(TextId.selectedMobileProfile),
+                          style: const TextStyle(color: muted, fontSize: 18),
+                        ),
+                        const SizedBox(height: 10),
+                        Card(
+                          margin: EdgeInsets.zero,
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 6,
+                            ),
+                            leading: const Icon(
+                              Icons.dns_outlined,
+                              color: accent,
+                            ),
+                            title: Text(
+                              profile?.name ?? tr(TextId.noProfiles),
+                              style: const TextStyle(fontSize: 21),
+                            ),
+                            subtitle: Text(
+                              profile == null
+                                  ? tr(TextId.profileLibraryHint)
+                                  : '${profile.protocol} · ${profile.endpoint}',
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 16,
+                              ),
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: _busy || _loadingProfiles
+                                ? null
+                                : _quickProfile,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (Platform.isAndroid)
+                          ListTile(
+                            leading: const Icon(Icons.alt_route),
+                            title: Text(tr(TextId.appRoutes)),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: _busy ? null : _editAppRoutes,
+                          ),
+                        if (profile == null)
+                          FilledButton.icon(
+                            onPressed: _loadingProfiles
+                                ? null
+                                : () => chooseMobileImport(
+                                    context,
+                                    widget.profileLoader,
+                                    widget.profileStore?.installationId,
+                                    _onImported,
+                                  ),
+                            icon: const Icon(Icons.add),
+                            label: Text(tr(TextId.addProfile)),
+                          ),
+                        if (_error case final message?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(message),
+                          ),
+                      ] else
+                        _profileList(),
+                    ],
                   ),
                 ),
               ),
-              const Divider(),
-              Expanded(
-                child: ListView(
-                  key: ValueKey(_section),
-                  padding: const EdgeInsets.all(16),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: Platform.isMacOS
+          ? null
+          : Platform.isIOS
+          ? SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: UiKitView(
+                        viewType: 'dev.skyonet.sky_relink/glass',
+                      ),
+                    ),
+                  ),
+                  MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: true,
+                    child: navigation,
+                  ),
+                ],
+              ),
+            )
+          : navigation,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => NativeVpnRuntime.available
+      ? _mobilePage()
+      : Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_section == _Section.profiles)
-                      ProfilesPage(
-                        profiles: _profiles,
-                        selectedId: _selected?.id,
-                        canDelete: _canDeleteProfile,
-                        onDeleted: _deleteProfile,
-                        error: _error,
-                        onSelected: _selectProfile,
-                        onImported: _onImported,
-                        onRefreshed: _onRefreshed,
-                        loader: widget.profileLoader,
-                        canRefresh:
-                            !_busy && !_loadingProfiles && !_loadingMode,
-                        installationId: widget.profileStore?.installationId,
-                        canImport:
-                            !_busy && !_loadingProfiles && _tunnel == null,
-                      )
-                    else
-                      ConnectionPage(
-                        profile: _selected,
-                        profiles: [
-                          for (final profile in _profiles)
-                            if (profile.subscription?.id ==
-                                _selected?.subscription?.id)
-                              profile,
+                    const WindowHeader(),
+                    const Divider(),
+                    ColoredBox(
+                      color: chrome,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _SectionButton(
+                                label: tr(TextId.connection),
+                                icon: Icons.power_settings_new,
+                                selected: _section == _Section.connection,
+                                onPressed: () => setState(
+                                  () => _section = _Section.connection,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              _SectionButton(
+                                label: tr(TextId.profiles),
+                                icon: Icons.dns_outlined,
+                                selected: _section == _Section.profiles,
+                                onPressed: _openProfiles,
+                              ),
+                              if (Platform.isWindows) ...[
+                                const SizedBox(width: 6),
+                                _SectionButton(
+                                  label: tr(TextId.advanced),
+                                  icon: Icons.more_horiz,
+                                  selected: false,
+                                  onPressed: _openAdvanced,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Divider(),
+                    Expanded(
+                      child: ListView(
+                        key: ValueKey(_section),
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          if (_section == _Section.profiles)
+                            _profileList()
+                          else
+                            ConnectionPage(
+                              profile: _selected,
+                              profiles: [
+                                for (final profile in _profiles)
+                                  if (profile.subscription?.id ==
+                                      _selected?.subscription?.id)
+                                    profile,
+                              ],
+                              onSelected: _selectProfile,
+                              mode: _mode,
+                              modeLoading: _loadingMode,
+                              rulesAvailable: _rulesAvailable,
+                              onMode: _changeMode,
+                              connected: _tunnel != null || _previewConnected,
+                              busy: _busy || _loadingProfiles || _loadingMode,
+                              connecting: _connecting != null,
+                              onCancelConnection: _cancellingConnection
+                                  ? null
+                                  : _cancelConnection,
+                              error: _error,
+                              traffic: _traffic,
+                              check: _check,
+                              handshakeMs: _handshakeMs,
+                              installStage: _installStage,
+                              installProgress: _installProgress,
+                              onCheck: _runCheck,
+                              onToggleConnection: _toggleConnection,
+                              onChooseProfile: _openProfiles,
+                            ),
                         ],
-                        onSelected: _selectProfile,
-                        mode: _mode,
-                        modeLoading: _loadingMode,
-                        rulesAvailable: _rulesAvailable,
-                        onMode: _changeMode,
-                        connected: _tunnel != null || _previewConnected,
-                        busy: _busy || _loadingProfiles || _loadingMode,
-                        connecting: _connecting != null,
-                        onCancelConnection: _cancellingConnection
-                            ? null
-                            : _cancelConnection,
-                        error: _error,
-                        traffic: _traffic,
-                        check: _check,
-                        handshakeMs: _handshakeMs,
-                        installStage: _installStage,
-                        installProgress: _installProgress,
-                        onCheck: _runCheck,
-                        onToggleConnection: _toggleConnection,
-                        onChooseProfile: _openProfiles,
+                      ),
+                    ),
+                    const Divider(),
+                    if (_buildVersion case final version?)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        child: Text(
+                          'v$version',
+                          style: const TextStyle(fontSize: 14, color: muted),
+                        ),
                       ),
                   ],
                 ),
               ),
-              const Divider(),
-              if (_buildVersion case final version?)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  child: Text(
-                    'v$version',
-                    style: const TextStyle(fontSize: 14, color: muted),
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
-      ),
-    ),
-  );
+        );
 }
 
 class _SectionButton extends StatelessWidget {
