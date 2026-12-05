@@ -190,8 +190,8 @@ enum TextId {
     "Could not restore the tunnel",
   ),
   modeAndRestoreFailed(
-    "Не удалось переключить режим и восстановить прежнее подключение. Подробности в «Логах».",
-    "Could not switch modes or restore the previous connection. See Logs for details.",
+    "Не удалось переключить режим и восстановить прежнее подключение.",
+    "Could not switch modes or restore the previous connection.",
   ),
   profileUnavailable(
     "Этот профиль пока недоступен на Windows.",
@@ -245,10 +245,7 @@ enum TextId {
   latency("Задержка", "Latency"),
   download("Загрузка", "Download"),
   upload("Отдача", "Upload"),
-  handshakeWithLatency(
-    "Рукопожатие подтверждено · {0} ms",
-    "Handshake confirmed · {0} ms",
-  ),
+  handshakeWithLatency("Проверка пройдена · {0} мс", "Check passed · {0} ms"),
   tunnelResponding(
     "Туннель отвечает на запрос состояния",
     "The tunnel responded to the status check",
@@ -326,8 +323,8 @@ enum TextId {
     "Internet access through the tunnel confirmed",
   ),
   networkRollbackFailed(
-    "Сбой подключения. Не удалось завершить откат сети. Откройте «Логи».",
-    "Connection failed. Network settings could not be restored. Open Logs.",
+    "Сбой подключения. Не удалось завершить откат сети.",
+    "Connection failed. Network settings could not be restored.",
   ),
   startup("Запуск", "Startup"),
   networkLeaseRevokeFailed(
@@ -339,16 +336,16 @@ enum TextId {
     "Could not remove active.conf (Windows error {0})",
   ),
   temporaryConfigLocked(
-    "Windows удерживает временный файл конфигурации. Откройте «Логи».",
-    "Windows is holding the temporary configuration file open. Open Logs.",
+    "Windows удерживает временный файл конфигурации.",
+    "Windows is holding the temporary configuration file open.",
   ),
   wintunStartFailed(
-    "Windows не смогла запустить адаптер Wintun. Подробности в «Логах».",
-    "Windows could not start the Wintun adapter. See Logs for details.",
+    "Windows не смогла запустить адаптер Wintun.",
+    "Windows could not start the Wintun adapter.",
   ),
   tunnelIpv4SetupFailed(
-    "Windows не подготовила IPv4-адрес туннеля. Подробности в «Логах».",
-    "Windows did not configure an IPv4 address for the tunnel. See Logs for details.",
+    "Windows не подготовила IPv4-адрес туннеля.",
+    "Windows did not configure an IPv4 address for the tunnel.",
   ),
   cleanupInProgress(
     "Windows ещё завершает очистку туннеля.",
@@ -528,16 +525,33 @@ enum TextId {
     "Could not read the strict routing setting. Check Settings.",
   ),
   naiveStartFailed(
-    "Компонент NaiveProxy не запустился. Откройте «Логи».",
-    "The NaiveProxy component did not start. Open Logs.",
+    "Компонент NaiveProxy не запустился.",
+    "The NaiveProxy component did not start.",
   ),
   rulesEngineStartFailed(
     "Движок правил не запустился.",
     "The routing engine did not start.",
   ),
-  serverConnectionFailed(
-    "Не удалось связаться с сервером. Подробности в «Логах».",
-    "Could not reach the server. See Logs for details.",
+  probeAllFailed(
+    "Через профиль не удалось открыть ни один проверочный адрес.",
+    "None of the test sites responded through this profile.",
+  ),
+  probeTimeout("Время проверки истекло", "Probe timed out"),
+  probeRejected(
+    "Mihomo не смог выполнить запрос через профиль (HTTP 503 от ядра)",
+    "Mihomo could not complete the request through the profile (engine HTTP 503)",
+  ),
+  probeInvalidResponse(
+    "Mihomo вернул некорректный результат проверки.",
+    "Mihomo returned an invalid probe result.",
+  ),
+  probeControllerLost(
+    "Потеряна связь с локальным ядром Mihomo во время проверки.",
+    "Lost contact with the local Mihomo engine during the check.",
+  ),
+  proxyAdapterReady(
+    "Адаптер и маршруты готовы. Для проверки доступа в интернет нажмите «Проверить».",
+    "The adapter and routes are ready. Select Check to test internet access.",
   ),
   engineRequestRejected(
     "Движок подключения отклонил запрос (HTTP {0}).",
@@ -608,8 +622,8 @@ enum TextId {
     "Could not switch profiles",
   ),
   profileAndRestoreFailed(
-    "Не удалось переключить профиль и восстановить прежнее подключение. Проверьте логи.",
-    "Could not switch profiles or restore the previous connection. Check Logs.",
+    "Не удалось переключить профиль и восстановить прежнее подключение.",
+    "Could not switch profiles or restore the previous connection.",
   ),
   individualProfiles("Отдельные профили", "Individual profiles"),
   removeProfileTitle("Удалить профиль?", "Delete profile?"),

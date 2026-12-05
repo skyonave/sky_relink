@@ -656,7 +656,11 @@ class _ClientWindowState extends State<_ClientWindow>
   }
 
   Future<void> _startTunnel(TunnelRuntime runtime, Profile profile) async {
-    setState(() => _connecting = runtime);
+    setState(() {
+      _connecting = runtime;
+      _check = ConnectionCheck.idle;
+      _handshakeMs = null;
+    });
     _log(tr(TextId.startingTunnel));
     await runtime.connect(profile);
     _tunnel = runtime;

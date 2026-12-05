@@ -16,6 +16,7 @@ import 'routing_configuration.dart';
 import 'routing_settings_store.dart';
 import 'outbound_configuration.dart';
 import 'proxy_engine_store.dart';
+import 'proxy_probe.dart';
 
 const _requestTimeout = Duration(seconds: 3);
 
@@ -58,7 +59,7 @@ final class WindowsRoutingRuntime
   Future<void> install({InstallProgress? onProgress}) =>
       _engines.install(onProgress: onProgress);
 
-  Future<RoutingAction> _start(Profile profile) async {
+  Future<void> _start(Profile profile) async {
     _secrets.addAll(
       [
         ...profile.credentials.values,
@@ -173,7 +174,7 @@ final class WindowsRoutingRuntime
       _requireActive();
       try {
         await _api('GET', '/version');
-        return routing.fallback;
+        return;
       } on SocketException {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
@@ -263,9 +264,7 @@ final class WindowsRoutingRuntime
         .join();
     if (response.statusCode != 200 && response.statusCode != 204) {
       throw TunnelError(
-        path.startsWith('/proxies/Relink/delay')
-            ? tr(TextId.serverConnectionFailed)
-            : tr(TextId.engineRequestRejected, [response.statusCode]),
+        tr(TextId.engineRequestRejected, [response.statusCode]),
       );
     }
     return text.isEmpty ? null : jsonDecode(text);
@@ -281,23 +280,18 @@ final class WindowsRoutingRuntime
     return (result.stdout as String).trim();
   }
 
-  Future<int?> _delay() async {
-    final query = Uri(
-      queryParameters: {
-        'url': 'https://1.1.1.1/cdn-cgi/trace',
-        'timeout': '2500',
-      },
-    );
-    final result =
-        await _api('GET', '/proxies/Relink/delay?${query.query}') as Map?;
-    return result?['delay'] as int?;
-  }
+  Future<int> _delay() => probeProxy(
+    client: _client,
+    controller: _origin!,
+    secret: _secret!,
+    requireActive: _requireActive,
+    log: _log,
+  );
 
   @override
   Future<void> connect(Profile profile) async {
     try {
-      final fallback = await _start(profile);
-      if (fallback == RoutingAction.tunnel) await _delay();
+      await _start(profile);
       _requireActive();
       _tunRequested = true;
       await _api('PATCH', '/configs', {
@@ -312,6 +306,13 @@ final class WindowsRoutingRuntime
         status = await _tunStatus();
         if (status == 'ready') {
           _running = true;
+          _log(
+            RelinkLog.now(
+              LogSource.windows,
+              LogLevel.info,
+              tr(TextId.proxyAdapterReady),
+            ),
+          );
           _log(
             RelinkLog.now(
               LogSource.windows,
