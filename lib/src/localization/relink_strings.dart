@@ -29,6 +29,15 @@ enum TextId {
     'Разрешите добавление VPN-конфигурации в системе.',
     'Allow the system to add the VPN configuration.',
   ),
+  macVpnInfo('Как работает VPN', 'How VPN works'),
+  macVpnDetails(
+    'При подключении Sky Relink запускает системный osascript. Через него macOS запрашивает права администратора для встроенного помощника RelinkNetwork. Пароль обрабатывает macOS.\n\nПомощник создаёт туннель и временно меняет маршруты и DNS. При отключении он освобождает их и завершает работу. Постоянная служба не устанавливается.\n\nУправлять подключением можно через значок Sky Relink в строке меню или через Dock. В системном списке VPN эта сборка не отображается.',
+    'When you connect, Sky Relink runs the system osascript tool. macOS asks for administrator access for the bundled RelinkNetwork helper and handles your password.\n\nThe helper creates the tunnel and temporarily sets routes and DNS. It releases them and exits when you disconnect. No permanent service is installed.\n\nControl the connection from the Sky Relink menu bar icon or the Dock. This build does not appear in the system VPN list.',
+  ),
+  macAdminRequired(
+    'Разрешите Sky Relink настроить туннель в окне администратора macOS.',
+    'Allow Sky Relink to set up the tunnel in the macOS administrator prompt.',
+  ),
   appRoutes('Правила приложений', 'App routing'),
   onlyCheckedVpn(
     'Только отмеченные приложения используют VPN.',
@@ -756,6 +765,22 @@ enum TextId {
   startupSaveFailed(
     "Не удалось изменить автозапуск.",
     "Could not change startup settings.",
+  ),
+  macProcess(
+    "Имя процесса или полный путь к исполняемому файлу",
+    "Process name or full executable path",
+  ),
+  macStartup("Автозапуск", "Startup"),
+  macLogin("Запускать при входе в систему", "Launch at login"),
+  macTray("Запускать в строке меню", "Start in the menu bar"),
+  macLoginHelp(
+    "При подключении macOS запросит права администратора.",
+    "macOS requests administrator access when connecting.",
+  ),
+  macUpdate("Скачать DMG", "Download DMG"),
+  macUpdateHelp(
+    "Для обновления выйдите из Relink и замените приложение в Applications.",
+    "To update, quit Relink and replace the app in Applications.",
   ),
   windowsStartup("Запуск Windows", "Windows startup"),
   launchOnSignIn("Запускать при входе в Windows", "Launch at Windows sign-in"),

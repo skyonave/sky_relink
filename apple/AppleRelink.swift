@@ -2,29 +2,44 @@
 import FlutterMacOS
 #else
 import Flutter
+import NetworkExtension
 #endif
 import CryptoKit
 import Security
-import NetworkExtension
 
 final class AppleRelink {
-    #if os(macOS)
-    static var terminating = false
-    #endif
     private let vpn: FlutterMethodChannel
     private let storage: FlutterMethodChannel
+    #if os(iOS)
     private var manager: NETunnelProviderManager?
     private var providerID: String { Bundle.main.bundleIdentifier! + ".PacketTunnel" }
+    #endif
 
     init(_ messenger: FlutterBinaryMessenger) {
         vpn = FlutterMethodChannel(name: "dev.skyonet.sky_relink/vpn", binaryMessenger: messenger)
         storage = FlutterMethodChannel(name: "dev.skyonet.sky_relink/profile_storage", binaryMessenger: messenger)
+        #if os(macOS)
+        vpn.setMethodCallHandler { call, reply in MacTunnel.shared.handle(call, result: reply) }
+        #else
         vpn.setMethodCallHandler { [self] call, reply in handle(call, reply) }
+        #endif
         storage.setMethodCallHandler { call, reply in
             do {
                 switch call.method {
                 case "directory":
                     var dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                    #if os(macOS)
+                    let files = FileManager.default
+                    let legacy = files.homeDirectoryForCurrentUser.appendingPathComponent(
+                        "Library/Containers/dev.skyonet.skyRelink/Data/Library/Application Support")
+                    if files.fileExists(atPath: legacy.appendingPathComponent("profiles.bin").path) ||
+                       files.fileExists(atPath: legacy.appendingPathComponent("installation.bin").path) {
+                        dir = legacy
+                    } else {
+                        dir.appendPathComponent("Sky Relink", isDirectory: true)
+                        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+                    }
+                    #endif
                     var flags = URLResourceValues()
                     flags.isExcludedFromBackup = true
                     try dir.setResourceValues(flags)
@@ -44,6 +59,7 @@ final class AppleRelink {
         }
     }
 
+    #if os(iOS)
     private func handle(_ call: FlutterMethodCall, _ reply: @escaping FlutterResult) {
         if call.method == "prepare" { reply(true); return }
         if let manager { dispatch(call, manager, reply); return }
@@ -62,9 +78,6 @@ final class AppleRelink {
         let session = stored?.connection as? NETunnelProviderSession
         switch call.method {
         case "start":
-            #if os(macOS)
-            guard !Self.terminating else { reply(FlutterError(code:"closing",message:nil,details:nil)); return }
-            #endif
             guard let id = args["id"], let config = args["config"], let host = args["host"] else {
                 reply(FlutterError(code:"profile",message:nil,details:nil)); return
             }
@@ -73,7 +86,6 @@ final class AppleRelink {
             proto.providerBundleIdentifier = providerID
             proto.serverAddress = host
             proto.providerConfiguration = ["id": id]
-            #if os(iOS)
             do {
                 let (key, reference) = try shortcutKey()
                 let payload = try JSONSerialization.data(withJSONObject: ["config":config, "naive":args["naive"] ?? ""])
@@ -84,7 +96,6 @@ final class AppleRelink {
             } catch {
                 reply(FlutterError(code:"storage_failure",message:nil,details:nil)); return
             }
-            #endif
             manager.protocolConfiguration = proto
             manager.localizedDescription = "Sky Relink"
             manager.isEnabled = true
@@ -96,9 +107,6 @@ final class AppleRelink {
                             reply(FlutterError(code:"vpn_preferences",message:nil,details:nil)); return
                         }
                         do {
-                            #if os(macOS)
-                            guard !Self.terminating else { reply(FlutterError(code:"closing",message:nil,details:nil)); return }
-                            #endif
                             self.manager = manager
                             try conn.startTunnel(options:["config":config as NSString, "naive":(args["naive"] ?? "") as NSString])
                             reply(nil)
@@ -110,7 +118,6 @@ final class AppleRelink {
             let ids = (call.arguments as? [String:[String]])?["ids"] ?? []
             guard let stored, let proto = stored.protocolConfiguration as? NETunnelProviderProtocol,
                   let id = proto.providerConfiguration?["id"] as? String, ids.contains(id) else { reply(nil); return }
-            #if os(iOS)
             // An active extension already owns its in-memory configuration.
             // Remove the saved credentials without interrupting its current session.
             proto.passwordReference = nil
@@ -123,9 +130,6 @@ final class AppleRelink {
                     else { reply(nil) }
                 }
             }
-            #else
-            reply(nil)
-            #endif
         case "stop": session?.stopTunnel(); reply(nil)
         case "status":
             let phase: String
@@ -165,6 +169,7 @@ final class AppleRelink {
         catch { finish(nil) }
         DispatchQueue.main.asyncAfter(deadline:.now() + 2) { finish(nil) }
     }
+    #endif
 }
 
 #if os(iOS)
@@ -207,7 +212,9 @@ private func profileKey() throws -> SymmetricKey {
   guard status == errSecItemNotFound else { throw StoreError.invalid }
   let key = SymmetricKey(size: .bits256)
   var entry = query
+  #if os(iOS)
   entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+  #endif
   entry[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
   guard SecItemAdd(entry as CFDictionary, nil) == errSecSuccess else { throw StoreError.invalid }
   return key

@@ -36,9 +36,15 @@ typedef _TunnelResolver = TunnelRuntime? Function(
 
 enum _Section { connection, profiles }
 
+TunnelRuntime? _defaultTunnel(Profile profile, void Function(RelinkLog) log) {
+  if (!NativeVpnRuntime.available) return resolveTunnel(profile, log);
+  if (!NativeVpnRuntime.supports(profile)) return null;
+  return Platform.isMacOS ? MacVpnRuntime() : NativeVpnRuntime();
+}
+
 class RelinkApp extends StatelessWidget {
   const RelinkApp({
-    this.tunnelResolver = resolveTunnel,
+    this.tunnelResolver = _defaultTunnel,
     this.routingResolver,
     this.profileStore,
     this.modeStore,
@@ -68,7 +74,9 @@ class RelinkApp extends StatelessWidget {
   Widget _app() => MaterialApp(
     title: 'Sky Relink',
     debugShowCheckedModeBanner: false,
-    theme: NativeVpnRuntime.available ? mobileRelinkTheme() : relinkTheme(),
+    theme: Platform.isAndroid || Platform.isIOS
+        ? mobileRelinkTheme()
+        : relinkTheme(),
     locale: Locale(locale?.language.code ?? 'ru'),
     supportedLocales: const [Locale('ru'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -149,9 +157,7 @@ class _ClientWindowState extends State<_ClientWindow>
       canRouteProfile(_selected);
 
   TunnelRuntime? _resolveRuntime(Profile profile, ConnectionMode mode) =>
-      NativeVpnRuntime.available
-      ? (NativeVpnRuntime.supports(profile) ? NativeVpnRuntime() : null)
-      : mode == ConnectionMode.rules
+      mode == ConnectionMode.rules
       ? widget.routingResolver?.call(profile, _record) ??
             (canRouteProfile(profile)
                 ? WindowsRoutingRuntime(_record, profile: profile)
@@ -184,11 +190,18 @@ class _ClientWindowState extends State<_ClientWindow>
   void initState() {
     super.initState();
     if (NativeVpnRuntime.available) WidgetsBinding.instance.addObserver(this);
-    if (Platform.isWindows) unawaited(_loadBuildVersion());
+    if (Platform.isWindows || Platform.isMacOS) unawaited(_loadBuildVersion());
     _appLogs.add(
       RelinkLog.now(LogSource.relink, LogLevel.info, tr(TextId.appStarted)),
     );
     _window.setMethodCallHandler((call) async {
+      if (call.method == 'toggle') {
+        if (_mode != ConnectionMode.direct &&
+            !_loadingMode &&
+            !_loadingProfiles)
+          await _toggleConnection();
+        return;
+      }
       if (call.method == 'languageChanged') {
         widget.locale?.accept(call.arguments);
         return;
@@ -259,7 +272,7 @@ class _ClientWindowState extends State<_ClientWindow>
         if (profile == null ||
             (_tunnel != null && _connectedProfile?.id == profile.id))
           return;
-        final active = NativeVpnRuntime();
+        final active = Platform.isMacOS ? MacVpnRuntime() : NativeVpnRuntime();
         _trafficTimer?.cancel();
         setState(() {
           _tunnel = active;
@@ -273,12 +286,7 @@ class _ClientWindowState extends State<_ClientWindow>
           (_) => _readTraffic(active),
         );
       } else if (_tunnel is NativeVpnRuntime) {
-        _trafficTimer?.cancel();
-        setState(() {
-          _tunnel = null;
-          _connectedProfile = null;
-          _traffic = null;
-        });
+        _nativeStopped();
       }
     } on PlatformException catch (error) {
       if (mounted)
@@ -316,7 +324,7 @@ class _ClientWindowState extends State<_ClientWindow>
       final version = await _window.invokeMethod<String>('version');
       if (mounted && version != null) setState(() => _buildVersion = version);
     } on MissingPluginException {
-      // The native Windows runner exposes the version.
+      // Some hosts omit the version channel.
     }
   }
 
@@ -361,12 +369,12 @@ class _ClientWindowState extends State<_ClientWindow>
     } on PlatformException {
       _showError(TunnelError(tr(TextId.advancedOpenFailed)), '');
     } on MissingPluginException {
-      // The separate window is provided by the Windows runner.
+      // Widget tests do not create a native window.
     }
   }
 
   Future<void> _publishAdvanced() async {
-    if (!Platform.isWindows) return;
+    if (!Platform.isWindows && !Platform.isMacOS) return;
     try {
       await _window.invokeMethod<void>(
         'setAdvancedState',
@@ -418,6 +426,8 @@ class _ClientWindowState extends State<_ClientWindow>
           _engineLogs = entries;
           _logsUnreadable = false;
         });
+    } on PlatformException {
+      if (mounted) setState(() => _logsUnreadable = true);
     } on FileSystemException {
       if (mounted) setState(() => _logsUnreadable = true);
     } finally {
@@ -681,6 +691,7 @@ class _ClientWindowState extends State<_ClientWindow>
     _connectedProfile = null;
     _routedSessions = [];
     _traffic = null;
+    _check = ConnectionCheck.idle;
     _log(tr(TextId.tunnelDisconnected));
   }
 
@@ -817,6 +828,19 @@ class _ClientWindowState extends State<_ClientWindow>
     }
   }
 
+  void _nativeStopped() {
+    _trafficTimer?.cancel();
+    setState(() {
+      _tunnel = null;
+      _connectedProfile = null;
+      _traffic = null;
+      _routedSessions = [];
+      _check = ConnectionCheck.idle;
+      if (Platform.isMacOS) _error = tr(TextId.tunnelLost);
+    });
+    unawaited(_publishAdvanced());
+  }
+
   Future<void> _readTraffic(TunnelRuntime runtime) async {
     if (_sampling) return;
     _sampling = true;
@@ -828,12 +852,7 @@ class _ClientWindowState extends State<_ClientWindow>
         return;
       if (snapshot?['phase'] == 'idle') {
         if (mounted && _tunnel == runtime && !_busy) {
-          _trafficTimer?.cancel();
-          setState(() {
-            _tunnel = null;
-            _connectedProfile = null;
-            _traffic = null;
-          });
+          _nativeStopped();
         }
         return;
       }
@@ -983,12 +1002,32 @@ class _ClientWindowState extends State<_ClientWindow>
     });
   }
 
+  Widget _languageMenu(RelinkLocale preference) =>
+      PopupMenuButton<RelinkLanguage>(
+        tooltip: tr(TextId.language),
+        icon: const Icon(Icons.language),
+        onSelected: preference.select,
+        itemBuilder: (_) => [
+          for (final lang in RelinkLanguage.values)
+            CheckedPopupMenuItem(
+              value: lang,
+              checked: preference.language == lang,
+              child: Text(lang.label),
+            ),
+        ],
+      );
+
+  Map<Object?, Object?>? get _nativeHealth => switch (_tunnel) {
+    NativeVpnRuntime runtime => runtime.latest,
+    _ => null,
+  };
+
   Widget _mobilePage() {
     final profile = _selected;
     final native = _tunnel is NativeVpnRuntime
         ? _tunnel as NativeVpnRuntime
         : null;
-    final health = native?.latest;
+    final health = _nativeHealth;
     final checkedAt = health?['checkedAt'];
     final delay = health?['delay'];
     final navigation = NavigationBar(
@@ -1024,180 +1063,129 @@ class _ClientWindowState extends State<_ClientWindow>
           ],
         ),
         actions: [
-          if (widget.locale case final preference?)
-            PopupMenuButton<RelinkLanguage>(
-              tooltip: tr(TextId.language),
-              icon: const Icon(Icons.language),
-              onSelected: preference.select,
-              itemBuilder: (_) => [
-                for (final lang in RelinkLanguage.values)
-                  CheckedPopupMenuItem(
-                    value: lang,
-                    checked: preference.language == lang,
-                    child: Text(lang.label),
-                  ),
-              ],
-            ),
+          if (widget.locale case final preference?) _languageMenu(preference),
         ],
       ),
-      body: Row(
-        children: [
-          if (Platform.isMacOS)
-            NavigationRail(
-              selectedIndex: _section.index,
-              labelType: NavigationRailLabelType.all,
-              onDestinationSelected: (i) =>
-                  setState(() => _section = _Section.values[i]),
-              destinations: [
-                NavigationRailDestination(
-                  icon: const Icon(Icons.power_settings_new),
-                  label: Text(tr(TextId.connection)),
-                ),
-                NavigationRailDestination(
-                  icon: const Icon(Icons.dns_outlined),
-                  label: Text(tr(TextId.profiles)),
-                ),
-              ],
-            ),
-          Expanded(
-            child: SafeArea(
-              top: false,
-              bottom: false,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
-                    children: [
-                      if (_section == _Section.connection) ...[
-                        Text(
-                          tr(TextId.connection),
-                          style: const TextStyle(fontSize: 34, height: 1.12),
-                        ),
-                        const SizedBox(height: 18),
-                        MobileTunnelStatus(
-                          connected: _tunnel != null,
-                          busy: _busy,
-                          verified: health?['health'] == 'ok',
-                          recovering:
-                              native != null && _traffic?.recovering == true,
-                          supported:
-                              profile == null ||
-                              NativeVpnRuntime.supports(profile),
-                          onPressed:
-                              _busy || _loadingProfiles || profile == null
-                              ? null
-                              : _toggleConnection,
-                        ),
-                        if (native != null)
-                          ListTile(
-                            title: Text(
-                              NativeVpnRuntime.describeHealth(
-                                health?['health'],
-                              ),
-                            ),
-                            subtitle: checkedAt is int
-                                ? Text(
-                                    delay is int
-                                        ? tr(TextId.probeDetails, [
-                                            TimeOfDay.fromDateTime(
-                                              DateTime.fromMillisecondsSinceEpoch(
-                                                checkedAt,
-                                              ),
-                                            ).format(context),
-                                            delay,
-                                          ])
-                                        : TimeOfDay.fromDateTime(
-                                            DateTime.fromMillisecondsSinceEpoch(
-                                              checkedAt,
-                                            ),
-                                          ).format(context),
-                                  )
-                                : null,
-                            trailing: TextButton(
-                              onPressed: _busy || _traffic?.recovering == true
-                                  ? null
-                                  : _runCheck,
-                              child: Text(tr(TextId.check)),
-                            ),
-                          ),
-                        const SizedBox(height: 26),
-                        Text(
-                          tr(TextId.selectedMobileProfile),
-                          style: const TextStyle(color: muted, fontSize: 18),
-                        ),
-                        const SizedBox(height: 10),
-                        Card(
-                          margin: EdgeInsets.zero,
-                          clipBehavior: Clip.antiAlias,
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 6,
-                            ),
-                            leading: const Icon(
-                              Icons.dns_outlined,
-                              color: accent,
-                            ),
-                            title: Text(
-                              profile?.name ?? tr(TextId.noProfiles),
-                              style: const TextStyle(fontSize: 21),
-                            ),
-                            subtitle: Text(
-                              profile == null
-                                  ? tr(TextId.profileLibraryHint)
-                                  : '${profile.protocol} · ${profile.endpoint}',
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 16,
-                              ),
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: _busy || _loadingProfiles
-                                ? null
-                                : _quickProfile,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        if (Platform.isAndroid)
-                          ListTile(
-                            leading: const Icon(Icons.alt_route),
-                            title: Text(tr(TextId.appRoutes)),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: _busy ? null : _editAppRoutes,
-                          ),
-                        if (profile == null)
-                          FilledButton.icon(
-                            onPressed: _loadingProfiles
-                                ? null
-                                : () => chooseMobileImport(
-                                    context,
-                                    widget.profileLoader,
-                                    widget.profileStore?.installationId,
-                                    _onImported,
-                                  ),
-                            icon: const Icon(Icons.add),
-                            label: Text(tr(TextId.addProfile)),
-                          ),
-                        if (_error case final message?)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Text(message),
-                          ),
-                      ] else
-                        _profileList(),
-                    ],
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+              children: [
+                if (_section == _Section.connection) ...[
+                  Text(
+                    tr(TextId.connection),
+                    style: const TextStyle(fontSize: 34, height: 1.12),
                   ),
-                ),
-              ),
+                  const SizedBox(height: 18),
+                  MobileTunnelStatus(
+                    connected: _tunnel != null,
+                    busy: _busy,
+                    verified: health?['health'] == 'ok',
+                    recovering: native != null && _traffic?.recovering == true,
+                    supported:
+                        profile == null || NativeVpnRuntime.supports(profile),
+                    onPressed: _busy || _loadingProfiles || profile == null
+                        ? null
+                        : _toggleConnection,
+                  ),
+                  if (native != null)
+                    ListTile(
+                      title: Text(
+                        NativeVpnRuntime.describeHealth(health?['health']),
+                      ),
+                      subtitle: checkedAt is int
+                          ? Text(
+                              delay is int
+                                  ? tr(TextId.probeDetails, [
+                                      TimeOfDay.fromDateTime(
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                          checkedAt,
+                                        ),
+                                      ).format(context),
+                                      delay,
+                                    ])
+                                  : TimeOfDay.fromDateTime(
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        checkedAt,
+                                      ),
+                                    ).format(context),
+                            )
+                          : null,
+                      trailing: TextButton(
+                        onPressed: _busy || _traffic?.recovering == true
+                            ? null
+                            : _runCheck,
+                        child: Text(tr(TextId.check)),
+                      ),
+                    ),
+                  const SizedBox(height: 26),
+                  Text(
+                    tr(TextId.selectedMobileProfile),
+                    style: const TextStyle(color: muted, fontSize: 18),
+                  ),
+                  const SizedBox(height: 10),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.dns_outlined, color: accent),
+                      title: Text(
+                        profile?.name ?? tr(TextId.noProfiles),
+                        style: const TextStyle(fontSize: 21),
+                      ),
+                      subtitle: Text(
+                        profile == null
+                            ? tr(TextId.profileLibraryHint)
+                            : '${profile.protocol} · ${profile.endpoint}',
+                        style: const TextStyle(color: muted, fontSize: 16),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _busy || _loadingProfiles ? null : _quickProfile,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (Platform.isAndroid)
+                    ListTile(
+                      leading: const Icon(Icons.alt_route),
+                      title: Text(tr(TextId.appRoutes)),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _busy ? null : _editAppRoutes,
+                    ),
+                  if (profile == null)
+                    FilledButton.icon(
+                      onPressed: _loadingProfiles
+                          ? null
+                          : () => chooseMobileImport(
+                              context,
+                              widget.profileLoader,
+                              widget.profileStore?.installationId,
+                              _onImported,
+                            ),
+                      icon: const Icon(Icons.add),
+                      label: Text(tr(TextId.addProfile)),
+                    ),
+                  if (_error case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(message),
+                    ),
+                ] else
+                  _profileList(),
+              ],
             ),
           ),
-        ],
+        ),
       ),
-      bottomNavigationBar: Platform.isMacOS
-          ? null
-          : Platform.isIOS
+      bottomNavigationBar: Platform.isIOS
           ? SafeArea(
               top: false,
               minimum: const EdgeInsets.fromLTRB(20, 4, 20, 8),
@@ -1224,18 +1212,22 @@ class _ClientWindowState extends State<_ClientWindow>
   }
 
   @override
-  Widget build(BuildContext context) => NativeVpnRuntime.available
+  Widget build(BuildContext context) => Platform.isAndroid || Platform.isIOS
       ? _mobilePage()
       : Scaffold(
           body: SafeArea(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
+                constraints: BoxConstraints(
+                  maxWidth: Platform.isMacOS ? double.infinity : 520,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const WindowHeader(),
-                    const Divider(),
+                    if (!Platform.isMacOS) ...[
+                      const WindowHeader(),
+                      const Divider(),
+                    ],
                     ColoredBox(
                       color: chrome,
                       child: Padding(
@@ -1243,38 +1235,45 @@ class _ClientWindowState extends State<_ClientWindow>
                           horizontal: 16,
                           vertical: 8,
                         ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _SectionButton(
-                                label: tr(TextId.connection),
-                                icon: Icons.power_settings_new,
-                                selected: _section == _Section.connection,
-                                onPressed: () => setState(
-                                  () => _section = _Section.connection,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _SectionButton(
+                                      label: tr(TextId.connection),
+                                      icon: Icons.power_settings_new,
+                                      selected: _section == _Section.connection,
+                                      onPressed: () => setState(
+                                        () => _section = _Section.connection,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _SectionButton(
+                                      label: tr(TextId.profiles),
+                                      icon: Icons.dns_outlined,
+                                      selected: _section == _Section.profiles,
+                                      onPressed: _openProfiles,
+                                    ),
+                                    if (Platform.isWindows ||
+                                        Platform.isMacOS) ...[
+                                      const SizedBox(width: 6),
+                                      _SectionButton(
+                                        label: tr(TextId.advanced),
+                                        icon: Icons.more_horiz,
+                                        selected: false,
+                                        onPressed: _openAdvanced,
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              _SectionButton(
-                                label: tr(TextId.profiles),
-                                icon: Icons.dns_outlined,
-                                selected: _section == _Section.profiles,
-                                onPressed: _openProfiles,
-                              ),
-                              if (Platform.isWindows) ...[
-                                const SizedBox(width: 6),
-                                _SectionButton(
-                                  label: tr(TextId.advanced),
-                                  icon: Icons.more_horiz,
-                                  selected: false,
-                                  onPressed: _openAdvanced,
-                                ),
-                              ],
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1310,6 +1309,14 @@ class _ClientWindowState extends State<_ClientWindow>
                               traffic: _traffic,
                               check: _check,
                               handshakeMs: _handshakeMs,
+                              pingMs: _nativeHealth?['delay'] as int?,
+                              connectionNote:
+                                  _nativeHealth != null &&
+                                      _nativeHealth?['health'] != 'ok'
+                                  ? NativeVpnRuntime.describeHealth(
+                                      _nativeHealth?['health'],
+                                    )
+                                  : null,
                               installStage: _installStage,
                               installProgress: _installProgress,
                               onCheck: _runCheck,
@@ -1326,9 +1333,47 @@ class _ClientWindowState extends State<_ClientWindow>
                           horizontal: 16,
                           vertical: 10,
                         ),
-                        child: Text(
-                          'v$version',
-                          style: const TextStyle(fontSize: 14, color: muted),
+                        child: Row(
+                          children: [
+                            Text(
+                              'v$version',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: muted,
+                              ),
+                            ),
+                            if (Platform.isMacOS) ...[
+                              const Spacer(),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: muted,
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 3,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.info_outline, size: 15),
+                                label: Text(tr(TextId.macVpnInfo)),
+                                onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (dialog) => AlertDialog(
+                                    scrollable: true,
+                                    title: Text(tr(TextId.macVpnInfo)),
+                                    content: Text(tr(TextId.macVpnDetails)),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dialog),
+                                        child: Text(tr(TextId.close)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                   ],

@@ -13,6 +13,7 @@ class SettingsPage extends StatefulWidget {
   const SettingsPage({
     this.store = const RoutingSettingsStore(),
     this.startup,
+    this.mac = false,
     this.version,
     this.locale,
     this.updates,
@@ -20,7 +21,8 @@ class SettingsPage extends StatefulWidget {
   });
 
   final RoutingSettingsStore store;
-  final WindowsStartup? startup;
+  final StartupStore? startup;
+  final bool mac;
   final String? version;
   final RelinkLocale? locale;
   final RelinkUpdates? updates;
@@ -38,7 +40,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    if (!widget.mac) _load();
   }
 
   Future<void> _load() async {
@@ -123,45 +125,47 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         const SizedBox(height: 12),
       ],
-      Panel(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: !_loaded || _saving ? null : () => _save(!_strictRoute),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: _loaded
-                        ? Checkbox(
-                            value: _strictRoute,
-                            onChanged: _saving
-                                ? null
-                                : (value) => _save(value ?? false),
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(tr(TextId.strictRouting))),
-                ],
+      if (!widget.mac)
+        Panel(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                onTap: !_loaded || _saving ? null : () => _save(!_strictRoute),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: _loaded
+                          ? Checkbox(
+                              value: _strictRoute,
+                              onChanged: _saving
+                                  ? null
+                                  : (value) => _save(value ?? false),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(tr(TextId.strictRouting))),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              tr(TextId.strictRoutingHelp) + tr(TextId.strictRoutingVpnWarning),
-              style: const TextStyle(color: muted),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              tr(TextId.reconnectToApply),
-              style: const TextStyle(color: muted),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                tr(TextId.strictRoutingHelp) +
+                    tr(TextId.strictRoutingVpnWarning),
+                style: const TextStyle(color: muted),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                tr(TextId.reconnectToApply),
+                style: const TextStyle(color: muted),
+              ),
+            ],
+          ),
         ),
-      ),
       if (_error case final message?) ...[
         const SizedBox(height: 12),
         Text(message, style: const TextStyle(color: accent)),
@@ -173,7 +177,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
       if (widget.startup case final startup?) ...[
         const SizedBox(height: 12),
-        StartupSettings(store: startup),
+        StartupSettings(store: startup, mac: widget.mac),
       ],
       if ((widget.version, widget.updates) case (
         final version?,

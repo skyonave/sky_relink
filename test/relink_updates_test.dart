@@ -41,6 +41,23 @@ Widget _settings(RelinkUpdates updates) => MaterialApp(
 );
 
 void main() {
+  test('macOS selects the matching stable universal DMG only', () {
+    const name = 'SkyRelink-0.10.0-macos-universal.dmg';
+    expect(
+      findRelinkUpdate('0.9.1', _release(asset: name), mac: true)?.installer,
+      name,
+    );
+    expect(findRelinkUpdate('0.9.1', _release(asset: name)), isNull);
+    expect(findRelinkUpdate('0.9.1', _release(), mac: true), isNull);
+    expect(
+      findRelinkUpdate(
+        '0.9.1',
+        _release(asset: 'SkyRelink-0.10.0-macos-universal-test.dmg'),
+        mac: true,
+      ),
+      isNull,
+    );
+  });
   test('compares numbers and ignores Flutter build metadata', () {
     final update = findRelinkUpdate('0.9.1+27', _release());
     expect(update?.tag, 'v0.10.0');

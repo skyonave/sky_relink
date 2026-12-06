@@ -24,9 +24,11 @@ final class RoutingRule {
   factory RoutingRule(
     String input, {
     RoutingRuleType type = RoutingRuleType.process,
+    bool macProcess = false,
   }) {
     final target = switch (type) {
-      RoutingRuleType.process => _process(input),
+      RoutingRuleType.process =>
+        macProcess ? _macProcess(input) : _process(input),
       RoutingRuleType.domain => _domain(input),
       RoutingRuleType.subnet => _subnet(input),
     };
@@ -34,17 +36,25 @@ final class RoutingRule {
       type,
       target,
       type == RoutingRuleType.process ? input.trim() : target,
+      macProcess,
     );
   }
 
-  const RoutingRule._(this.type, this.target, this.displayTarget);
+  const RoutingRule._(
+    this.type,
+    this.target,
+    this.displayTarget,
+    this.macProcess,
+  );
+  final bool macProcess;
 
   final RoutingRuleType type;
   final String target, displayTarget;
   (RoutingRuleType, String) get identity => (type, target);
 
   bool get isProcessPath =>
-      type == RoutingRuleType.process && target.contains('\\');
+      type == RoutingRuleType.process &&
+      (target.contains('\\') || target.startsWith('/'));
 
   String toNative(RoutingAction action) {
     final nativeType = switch (type) {
@@ -55,6 +65,22 @@ final class RoutingRule {
     };
     return '$nativeType,$target,${action.outbound}';
   }
+}
+
+String _macProcess(String input) {
+  final name = input.trim();
+  if (name.isEmpty ||
+      name.length > 1024 ||
+      name.contains(RegExp(r'[,\\\x00-\x1f\x7f]')) ||
+      (name.contains('/') && !name.startsWith('/')) ||
+      name.endsWith('/') ||
+      name.split('/').any((part) => part == '.' || part == '..') ||
+      name.endsWith('.app')) {
+    throw const FormatException(
+      'Expected a process name or absolute executable path',
+    );
+  }
+  return name;
 }
 
 String _process(String input) {

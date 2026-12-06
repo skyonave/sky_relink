@@ -24,6 +24,16 @@ Future<void> installRelinkUpdate(
   RelinkRelease release,
   UpdateProgress onProgress,
 ) async {
+  if (Platform.isMacOS) {
+    // Use the system browser for download and the normal macOS security checks.
+    if (!release.installer.endsWith('.dmg'))
+      throw const FormatException('Expected DMG');
+    final result = await Process.run('/usr/bin/open', [
+      release.download.toString(),
+    ]);
+    if (result.exitCode != 0) throw UpdateInstallException(result.exitCode);
+    return;
+  }
   if (_installing) throw StateError('An update is already running');
   _installing = true;
   Directory? job;

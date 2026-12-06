@@ -11,8 +11,13 @@ import '../../connection/proxy_outbound.dart';
 import '../../connection/awg_configuration.dart';
 import '../../localization/relink_strings.dart';
 import '../../profiles/profile.dart';
+import '../../sessions/session.dart';
+import '../../routing/routing_rules.dart';
+import '../windows/routing_rule_store.dart';
 
 class NativeVpnRuntime implements TunnelRuntime {
+  NativeVpnRuntime({this.rules});
+  final RoutingRuleStore? rules;
   static bool get available =>
       Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
   static const _channel = MethodChannel('dev.skyonet.sky_relink/vpn');
@@ -40,6 +45,27 @@ class NativeVpnRuntime implements TunnelRuntime {
     if (await _channel.invokeMethod<bool>('prepare') != true || _cancelled) {
       throw const TunnelError.cancelled();
     }
+    final payload = await _payload(profile);
+    if (_cancelled) throw const TunnelError.cancelled();
+    try {
+      await _channel.invokeMethod<void>('start', payload);
+    } on PlatformException catch (error) {
+      if (_cancelled) throw const TunnelError.cancelled();
+      throw TunnelError(
+        error.code == 'vpn_permission'
+            ? tr(
+                Platform.isMacOS
+                    ? TextId.macAdminRequired
+                    : TextId.vpnPermissionRequired,
+              )
+            : tr(TextId.androidVpnFailure, [error.code]),
+      );
+    }
+    await _waitForStart(profile);
+  }
+
+  Future<Map<String, String>> _payload(Profile profile) async {
+    final routing = await rules?.load();
     final endpoint = profileEndpoint(profile);
     late final List<InternetAddress> addresses;
     try {
@@ -76,6 +102,12 @@ class NativeVpnRuntime implements TunnelRuntime {
         socksPassword: password,
       );
       transport['log'] = {'level': 'info'};
+      if (Platform.isMacOS) {
+        transport['route'] = {
+          ...transport['route'] as Map<String, Object?>,
+          'auto_detect_interface': true,
+        };
+      }
       naive = jsonEncode(transport);
     }
     final awg = profile.protocolId == 'amneziawg'
@@ -96,6 +128,7 @@ class NativeVpnRuntime implements TunnelRuntime {
           );
     final config = {
       'mode': 'rule',
+      if (Platform.isMacOS) 'find-process-mode': 'always',
       'log-level': 'info',
       'ipv6': false,
       'tun': {
@@ -103,7 +136,7 @@ class NativeVpnRuntime implements TunnelRuntime {
         'stack': 'gvisor',
         'file-descriptor': 3,
         'auto-route': false,
-        'auto-detect-interface': false,
+        'auto-detect-interface': Platform.isMacOS,
         'mtu': 1400,
         if (Platform.isIOS || Platform.isMacOS)
           'inet6-address': ['fdfe:dcba:9876::1/126'],
@@ -113,34 +146,35 @@ class NativeVpnRuntime implements TunnelRuntime {
       'dns': {
         'enable': true,
         'ipv6': false,
-        'enhanced-mode': 'redir-host',
-        'nameserver':
-            dns ??
-            [
-              'https://1.1.1.1/dns-query#Relink',
-              'https://8.8.8.8/dns-query#Relink',
-            ],
+        'enhanced-mode': routing == null ? 'redir-host' : 'fake-ip',
+        if (routing != null) 'fake-ip-range': '198.19.0.1/16',
+        'nameserver': routing?.fallback == RoutingAction.direct
+            ? [
+                'https://1.1.1.1/dns-query#DIRECT',
+                'https://8.8.8.8/dns-query#DIRECT',
+              ]
+            : dns ??
+                  [
+                    'https://1.1.1.1/dns-query#Relink',
+                    'https://8.8.8.8/dns-query#Relink',
+                  ],
       },
       'proxies': [outbound],
-      'rules': ['MATCH,Relink'],
+      'rules': routing == null
+          ? ['MATCH,Relink']
+          : buildRoutingRules(routing.rules, fallback: routing.fallback),
     };
-    if (_cancelled) throw const TunnelError.cancelled();
-    try {
-      await _channel.invokeMethod<void>('start', {
-        'id': profile.id,
-        'config': jsonEncode(config),
-        if (naive != null) 'naive': naive,
-        'title': profile.name,
-        'host': endpoint.host,
-        'stop': tr(TextId.disconnect),
-      });
-    } on PlatformException catch (error) {
-      throw TunnelError(
-        error.code == 'vpn_permission'
-            ? tr(TextId.vpnPermissionRequired)
-            : tr(TextId.androidVpnFailure, [error.code]),
-      );
-    }
+    return {
+      'id': profile.id,
+      'config': jsonEncode(config),
+      if (naive != null) 'naive': naive,
+      'title': profile.name,
+      'host': endpoint.host,
+      'stop': tr(TextId.disconnect),
+    };
+  }
+
+  Future<void> _waitForStart(Profile profile) async {
     try {
       for (var i = 0; i < 120; i++) {
         final state = await status();
@@ -224,6 +258,62 @@ class NativeVpnRuntime implements TunnelRuntime {
 
   @override
   Future<List<RelinkLog>> engineLogs() async => const [];
+}
+
+final class MacVpnRuntime extends NativeVpnRuntime
+    implements RoutedSessionSource {
+  MacVpnRuntime({super.rules});
+
+  @override
+  Future<List<RelinkLog>> engineLogs() async {
+    final rows = await NativeVpnRuntime._channel.invokeListMethod<Object?>(
+      'logs',
+    );
+    return [
+      for (final row in rows ?? const [])
+        if (row case [final int time, final String code, final int delay])
+          RelinkLog(
+            DateTime.fromMillisecondsSinceEpoch(time),
+            LogSource.mihomo,
+            const {'connected', 'stopped', 'ok'}.contains(code)
+                ? LogLevel.info
+                : LogLevel.warning,
+            switch (code) {
+              'connected' => tr(TextId.tunnelConnected),
+              'stopped' => tr(TextId.tunnelDisconnected),
+              'ok' => tr(TextId.handshakeWithLatency, [delay]),
+              'unreachable' => NativeVpnRuntime.describeHealth(code),
+              'vpn_permission' => tr(TextId.macAdminRequired),
+              _ => tr(TextId.androidVpnFailure, [code]),
+            },
+          ),
+    ];
+  }
+
+  @override
+  Future<List<NetworkSession>> routedSessions() async {
+    final rows = await NativeVpnRuntime._channel.invokeListMethod<Object?>(
+      'sessions',
+    );
+    return rows?.map(NetworkSession.fromMessage).nonNulls.toList() ?? [];
+  }
+
+  @override
+  Future<int?> check(Profile profile, {required bool connected}) async {
+    if (connected) return super.check(profile, connected: true);
+    try {
+      return await NativeVpnRuntime._channel.invokeMethod<int>(
+        'check',
+        await _payload(profile),
+      );
+    } on PlatformException catch (error) {
+      throw TunnelError(
+        error.code == 'unreachable'
+            ? NativeVpnRuntime.describeHealth(error.code)
+            : tr(TextId.androidVpnFailure, [error.code]),
+      );
+    }
+  }
 }
 
 Map<String, Object?> _awgOutbound(

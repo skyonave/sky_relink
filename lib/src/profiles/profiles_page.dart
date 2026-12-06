@@ -42,7 +42,7 @@ class ProfilesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mobile = Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+    final mobile = Platform.isAndroid || Platform.isIOS;
     final groups = <SubscriptionSource, List<Profile>>{};
     final manual = <Profile>[];
     for (final profile in profiles) {
@@ -63,6 +63,20 @@ class ProfilesPage extends StatelessWidget {
                 style: TextStyle(fontSize: mobile ? 34 : 24),
               ),
             ),
+            if (Platform.isMacOS)
+              IconButton(
+                tooltip: tr(TextId.scanQr),
+                icon: const Icon(Icons.qr_code_scanner, size: 18),
+                onPressed: canImport
+                    ? () => startProfileImport(
+                        context,
+                        loader,
+                        installationId,
+                        onImported,
+                        scan: true,
+                      )
+                    : null,
+              ),
             if (!mobile)
               OutlinedButton.icon(
                 onPressed: canImport

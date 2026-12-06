@@ -82,7 +82,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    private func changed(_ path: NWPath) {
+    private func changed(_ path: Network.NWPath) {
         guard running else { return }
         let network = path.status == .satisfied
             ? path.availableInterfaces.filter { path.usesInterfaceType($0.type) }.map { String($0.index) }.sorted().joined(separator:",")

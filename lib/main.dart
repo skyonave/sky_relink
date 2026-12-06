@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'src/app/relink_app.dart';
+import 'src/platform/native/native_vpn_runtime.dart';
+import 'src/platform/windows/routing_rule_store.dart';
 import 'src/profiles/protected_profile_store.dart';
 import 'src/advanced/advanced_app.dart';
 import 'src/platform/windows/windows_profile_store.dart';
@@ -26,8 +28,20 @@ Future<void> main(List<String> arguments) async {
         : File.fromUri(Directory(directory).uri.resolve('language')),
   );
   await locale.load();
+  final macDirectory = Platform.isMacOS && directory != null
+      ? Directory(directory).uri
+      : null;
+  final rules = macDirectory == null
+      ? const RoutingRuleStore()
+      : RoutingRuleStore(
+          file: File.fromUri(macDirectory.resolve('process-rules.json')),
+          mac: true,
+        );
+  if (macDirectory != null) {
+    unawaited(locale.syncWindow());
+  }
   if (arguments.contains('--advanced')) {
-    runApp(AdvancedApp(locale: locale));
+    runApp(AdvancedApp(locale: locale, rules: rules));
     return;
   }
 
@@ -35,10 +49,21 @@ Future<void> main(List<String> arguments) async {
     RelinkApp(
       locale: locale,
       connectOnStartup:
-          Platform.isWindows &&
+          (Platform.isWindows || Platform.isMacOS) &&
           arguments.contains('--startup') &&
           arguments.contains('--startup-connect'),
-      modeStore: Platform.isWindows ? const ConnectionModeStore() : null,
+      modeStore: Platform.isWindows
+          ? const ConnectionModeStore()
+          : macDirectory == null
+          ? null
+          : ConnectionModeStore(
+              file: File.fromUri(macDirectory.resolve('connection-mode.json')),
+            ),
+      routingResolver: Platform.isMacOS
+          ? (profile, _) => NativeVpnRuntime.supports(profile)
+                ? MacVpnRuntime(rules: rules)
+                : null
+          : null,
       profileStore: Platform.isWindows && localAppData != null
           ? WindowsProfileStore(localAppData)
           : directory == null
