@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build darwin && !relink_desktop
 
 package main
 

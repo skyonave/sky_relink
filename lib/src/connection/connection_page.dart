@@ -30,6 +30,8 @@ class ConnectionPage extends StatelessWidget {
     this.error,
     this.traffic,
     this.handshakeMs,
+    this.pingMs,
+    this.connectionNote,
     this.installStage,
     this.installProgress,
     this.profiles = const [],
@@ -54,7 +56,8 @@ class ConnectionPage extends StatelessWidget {
   final VoidCallback? onCancelConnection;
   final String? error;
   final TunnelTraffic? traffic;
-  final int? handshakeMs;
+  final int? handshakeMs, pingMs;
+  final String? connectionNote;
   final String? installStage;
   final double? installProgress;
 
@@ -78,7 +81,9 @@ class ConnectionPage extends StatelessWidget {
                         ? Icons.check_circle_outline
                         : Icons.power_settings_new,
                     size: 21,
-                    color: connected ? success : muted,
+                    color: connected
+                        ? (connectionNote == null ? success : accent)
+                        : muted,
                   ),
                   const SizedBox(width: 11),
                   Expanded(
@@ -87,7 +92,11 @@ class ConnectionPage extends StatelessWidget {
                           (busy
                               ? tr(TextId.pleaseWait)
                               : connected
-                              ? tr(TextId.connected)
+                              ? tr(
+                                  connectionNote == null
+                                      ? TextId.connected
+                                      : TextId.tunnelEnabled,
+                                )
                               : direct
                               ? tr(TextId.withoutVpn)
                               : tr(TextId.disconnected)),
@@ -178,6 +187,8 @@ class ConnectionPage extends StatelessWidget {
                 LinearProgressIndicator(value: progress),
               ],
               if (connected) ...[
+                if (connectionNote case final note?)
+                  Text(note, style: const TextStyle(color: muted)),
                 if (traffic?.recovering == true)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -193,7 +204,11 @@ class ConnectionPage extends StatelessWidget {
                   children: [
                     _Metric(
                       label: tr(TextId.ping),
-                      value: demo ? '42 ms' : '—',
+                      value: demo
+                          ? '42 ms'
+                          : pingMs == null
+                          ? '—'
+                          : '$pingMs ms',
                     ),
                     _Metric(
                       label: tr(TextId.received),

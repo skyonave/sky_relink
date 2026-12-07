@@ -36,24 +36,16 @@ void main() {
   ) async {
     await client.main([]);
     await tester.pumpAndSettle();
-    expect(
-      find.text(
-        tr(
-          Platform.isAndroid ? TextId.connect : TextId.mobileTunnelUnavailable,
-        ),
+    expect(find.text(tr(TextId.connect)), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text(tr(TextId.profiles)),
       ),
-      findsOneWidget,
     );
-    await tester.tap(find.byType(ListTile).first);
     await tester.pumpAndSettle();
-    expect(
-      find.text(
-        tr(
-          Platform.isAndroid ? TextId.connect : TextId.mobileTunnelUnavailable,
-        ),
-      ),
-      findsNothing,
-    );
+    expect(find.text(tr(TextId.connect)), findsNothing);
+    expect(find.text(tr(TextId.profiles)), findsWidgets);
     const channel = MethodChannel('dev.skyonet.sky_relink/profile_storage');
     final root = await channel.invokeMethod<String>('directory');
     final dir = await Directory(root!).createTemp('storage-test');

@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+
+import '../platform/windows/routing_rule_store.dart';
+import '../platform/native/mac_startup.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,7 +22,12 @@ import '../localization/relink_locale.dart';
 import 'advanced_state.dart';
 
 class AdvancedApp extends StatelessWidget {
-  const AdvancedApp({this.locale, super.key});
+  const AdvancedApp({
+    this.locale,
+    this.rules = const RoutingRuleStore(),
+    super.key,
+  });
+  final RoutingRuleStore rules;
   final RelinkLocale? locale;
 
   @override
@@ -37,7 +46,7 @@ class AdvancedApp extends StatelessWidget {
     locale: Locale(locale?.language.code ?? 'ru'),
     supportedLocales: const [Locale('ru'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    home: _AdvancedWindow(locale: locale),
+    home: _AdvancedWindow(locale: locale, rules: rules),
   );
 }
 
@@ -54,7 +63,8 @@ enum _Page {
 }
 
 class _AdvancedWindow extends StatefulWidget {
-  const _AdvancedWindow({this.locale});
+  const _AdvancedWindow({this.locale, required this.rules});
+  final RoutingRuleStore rules;
   final RelinkLocale? locale;
 
   @override
@@ -108,7 +118,8 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
     if (_reading || !_visible) return;
     _reading = true;
     try {
-      if (refreshLogs) await _window.invokeMethod<void>('refreshAdvancedLogs');
+      if (refreshLogs || (Platform.isMacOS && _page == _Page.logs))
+        await _window.invokeMethod<void>('refreshAdvancedLogs');
       if (_page == _Page.sessions)
         await _window.invokeMethod<void>('refreshAdvancedSessions');
       final snapshot = await _window.invokeMapMethod<Object?, Object?>(
@@ -118,7 +129,7 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
     } on PlatformException {
       // A diagnostics read cannot affect the primary window.
     } on MissingPluginException {
-      // The native bridge is available only in the Windows runner.
+      // Widget tests can run without the native bridge.
     } finally {
       _reading = false;
     }
@@ -139,15 +150,17 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
         : SafeArea(
             child: Column(
               children: [
-                const WindowHeader(advanced: true),
-                const Divider(),
+                if (!Platform.isMacOS) ...[
+                  const WindowHeader(advanced: true),
+                  const Divider(),
+                ],
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
                         width: 212,
-                        child: ColoredBox(
+                        child: Material(
                           color: chrome,
                           child: ListView(
                             padding: const EdgeInsets.all(12),
@@ -204,16 +217,23 @@ class _AdvancedWindowState extends State<_AdvancedWindow> {
                                       locale: widget.locale,
                                       version: _state.version,
                                       updates: _updates,
-                                      startup: const WindowsStartup(),
+                                      startup: Platform.isMacOS
+                                          ? const MacStartup()
+                                          : const WindowsStartup(),
+                                      mac: Platform.isMacOS,
                                     ),
                                     _Page.sessions => SessionsPage(
                                       read: readWindowsSessions,
                                       watchUdp: watchWindowsUdpSessions,
-                                      routedSessions: _state.routedSessions,
+                                      routedSessions:
+                                          _state.routedSessions ??
+                                          (Platform.isMacOS ? const [] : null),
                                       tunnelAddress: _state.tunnelAddress,
                                     ),
                                     _Page.logs => const SizedBox.shrink(),
-                                    _Page.routing => const RoutingPage(),
+                                    _Page.routing => RoutingPage(
+                                      store: widget.rules,
+                                    ),
                                   },
                                 ],
                               ),

@@ -56,7 +56,7 @@ class RelinkUpdates extends ChangeNotifier {
           _changed();
         }
       });
-      _release = null;
+      if (!release.installer.endsWith('.dmg')) _release = null;
     } on UpdateInstallException catch (error) {
       _status = error.code == 170
           ? TextId.relinkUpdateBusy
@@ -114,6 +114,10 @@ class UpdateSettings extends StatelessWidget {
               tr(TextId.relinkUpdateAvailable, [release.tag]),
               style: const TextStyle(color: accent),
             ),
+            if (release.installer.endsWith('.dmg')) ...[
+              Text(tr(TextId.macUpdateHelp)),
+              SelectableText('SHA-256  ${release.digest}'),
+            ],
           ],
           if (updates._status case final status?) ...[
             const SizedBox(height: 8),
@@ -156,7 +160,13 @@ class UpdateSettings extends StatelessWidget {
                   onPressed: updates._busy
                       ? null
                       : () => updates._install(release),
-                  child: Text(tr(TextId.relinkInstallUpdate)),
+                  child: Text(
+                    tr(
+                      release.installer.endsWith('.dmg')
+                          ? TextId.macUpdate
+                          : TextId.relinkInstallUpdate,
+                    ),
+                  ),
                 ),
             ],
           ),

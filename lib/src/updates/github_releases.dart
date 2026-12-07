@@ -28,7 +28,7 @@ Future<RelinkRelease?> checkRelinkUpdate(String installedVersion) async {
   final client = HttpClient()..connectionTimeout = _requestTimeout;
   try {
     final release = await _readLatestRelease(client).timeout(_requestTimeout);
-    return findRelinkUpdate(installedVersion, release);
+    return findRelinkUpdate(installedVersion, release, mac: Platform.isMacOS);
   } finally {
     client.close(force: true);
   }
@@ -58,7 +58,11 @@ Future<Object?> _readLatestRelease(HttpClient client) async {
   return jsonDecode(utf8.decode(bytes));
 }
 
-RelinkRelease? findRelinkUpdate(String installedVersion, Object? response) {
+RelinkRelease? findRelinkUpdate(
+  String installedVersion,
+  Object? response, {
+  bool mac = false,
+}) {
   if (response case {
     'tag_name': final String tag,
     'draft': final bool draft,
@@ -91,11 +95,13 @@ RelinkRelease? findRelinkUpdate(String installedVersion, Object? response) {
           }
           when size > 0 &&
               size <= _maxUpdateSize &&
-              name.startsWith(prefix) &&
-              (name == '${prefix}x64.msi' ||
-                  _legacyInstallerSuffix.hasMatch(
-                    name.substring(prefix.length),
-                  )) &&
+              (mac
+                  ? name == 'SkyRelink-$version-macos-universal.dmg'
+                  : name.startsWith(prefix) &&
+                        (name == '${prefix}x64.msi' ||
+                            _legacyInstallerSuffix.hasMatch(
+                              name.substring(prefix.length),
+                            ))) &&
               _sha256.hasMatch(digest)) {
         return RelinkRelease(tag, name, size, digest.substring(7));
       }

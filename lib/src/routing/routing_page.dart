@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 
@@ -221,7 +224,11 @@ class _RuleDialogState extends State<_RuleDialog> {
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      final processes = await readWindowsUserProcesses();
+      final processes = Platform.isMacOS
+          ? await const MethodChannel('dev.skyonet.sky_relink/window')
+                    .invokeListMethod<String>('processes') ??
+                <String>[]
+          : await readWindowsUserProcesses();
       if (mounted) {
         setState(() {
           _processes = processes;
@@ -243,7 +250,11 @@ class _RuleDialogState extends State<_RuleDialog> {
 
   void _confirm() {
     try {
-      final rule = RoutingRule(_input.text, type: _type);
+      final rule = RoutingRule(
+        _input.text,
+        type: _type,
+        macProcess: Platform.isMacOS && _type == RoutingRuleType.process,
+      );
       if (widget.others.any((item) => item.identity == rule.identity)) {
         setState(() => _error = tr(TextId.duplicateException));
         return;
@@ -252,7 +263,9 @@ class _RuleDialogState extends State<_RuleDialog> {
     } on FormatException {
       setState(() {
         _error = switch (_type) {
-          RoutingRuleType.process => tr(TextId.invalidProcessRule),
+          RoutingRuleType.process => tr(
+            Platform.isMacOS ? TextId.macProcess : TextId.invalidProcessRule,
+          ),
           RoutingRuleType.domain => tr(TextId.invalidDomainRule),
           RoutingRuleType.subnet => tr(TextId.invalidSubnetRule),
         };
@@ -331,7 +344,11 @@ class _RuleDialogState extends State<_RuleDialog> {
                 onSubmitted: (_) => _confirm(),
                 decoration: InputDecoration(
                   hintText: switch (_type) {
-                    RoutingRuleType.process => tr(TextId.searchProcess),
+                    RoutingRuleType.process => tr(
+                      Platform.isMacOS
+                          ? TextId.macProcess
+                          : TextId.searchProcess,
+                    ),
                     RoutingRuleType.domain => 'example.com',
                     RoutingRuleType.subnet => tr(TextId.cidrExamples),
                   },
@@ -376,7 +393,9 @@ class _RuleDialogState extends State<_RuleDialog> {
                             itemCount: filtered.length,
                             itemBuilder: (context, index) {
                               final path = filtered[index];
-                              final name = path.split('\\').last;
+                              final name = path
+                                  .split(Platform.pathSeparator)
+                                  .last;
                               return ListTile(
                                 dense: true,
                                 leading: const Icon(

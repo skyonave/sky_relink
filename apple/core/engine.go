@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/common/utils"
+	configpkg "github.com/metacubex/mihomo/config"
 	core "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/listener/sing_tun"
@@ -37,41 +38,15 @@ func startEngine(config, naiveJSON, directory string, openDevice func() (int, er
 	if listener != nil {
 		return 1
 	}
-	debug.SetMemoryLimit(32 << 20)
-	core.SetHomeDir(directory)
-	cfg, err := executor.ParseWithBytes([]byte(config))
-	if err != nil {
-		return 2
+	cfg, stage := prepareEngine(config, naiveJSON, directory)
+	if stage != 0 {
+		return stage
 	}
 	opts := cfg.General.Tun
 	cfg.General.Tun.Enable = false
-	if raw := naiveJSON; raw != "" {
-		in, out := inbound.NewRegistry(), outbound.NewRegistry()
-		socks.RegisterInbound(in)
-		naive.RegisterOutbound(out)
-		resolvers := dns.NewTransportRegistry()
-		local.RegisterTransport(resolvers)
-		ctx := box.Context(context.Background(), in, out, endpoint.NewRegistry(), resolvers, service.NewRegistry(), certificate.NewRegistry())
-		var options option.Options
-		if err := options.UnmarshalJSONContext(ctx, []byte(raw)); err != nil {
-			return 3
-		}
-		transport, err = box.New(box.Options{Options: options, Context: ctx})
-		if err != nil {
-			return 3
-		}
-		if err := transport.Start(); err != nil {
-			transport.Close()
-			transport = nil
-			return 3
-		}
-	}
 	fd, err := openDevice()
 	if err != nil {
-		if transport != nil {
-			transport.Close()
-			transport = nil
-		}
+		closeTransport()
 		return 4
 	}
 	executor.ApplyConfig(cfg, true)
@@ -82,6 +57,37 @@ func startEngine(config, naiveJSON, directory string, openDevice func() (int, er
 		return 5
 	}
 	return 0
+}
+
+func prepareEngine(config, naiveJSON, directory string) (*configpkg.Config, int) {
+	debug.SetMemoryLimit(32 << 20)
+	core.SetHomeDir(directory)
+	cfg, err := executor.ParseWithBytes([]byte(config))
+	if err != nil {
+		return nil, 2
+	}
+	if raw := naiveJSON; raw != "" {
+		in, out := inbound.NewRegistry(), outbound.NewRegistry()
+		socks.RegisterInbound(in)
+		naive.RegisterOutbound(out)
+		resolvers := dns.NewTransportRegistry()
+		local.RegisterTransport(resolvers)
+		ctx := box.Context(context.Background(), in, out, endpoint.NewRegistry(), resolvers, service.NewRegistry(), certificate.NewRegistry())
+		var options option.Options
+		if err := options.UnmarshalJSONContext(ctx, []byte(raw)); err != nil {
+			return nil, 3
+		}
+		transport, err = box.New(box.Options{Options: options, Context: ctx})
+		if err != nil {
+			return nil, 3
+		}
+		if err := transport.Start(); err != nil {
+			transport.Close()
+			transport = nil
+			return nil, 3
+		}
+	}
+	return cfg, 0
 }
 
 // Preserve all transport options and TLS names while updating the physical endpoint.
@@ -115,6 +121,10 @@ func stop() {
 	}
 	statistic.DefaultManager.Range(func(c statistic.Tracker) bool { c.Close(); return true })
 	executor.Shutdown()
+	closeTransport()
+}
+
+func closeTransport() {
 	if transport != nil {
 		transport.Close()
 		transport = nil
@@ -133,6 +143,10 @@ func measureDelay() int {
 	if proxy == nil {
 		return -1
 	}
+	return checkInternet(proxy)
+}
+
+func checkInternet(proxy core.Proxy) int {
 	return probeTargets(proxy, []string{"https://connectivitycheck.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"})
 }
 

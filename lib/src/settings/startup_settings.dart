@@ -5,9 +5,10 @@ import '../platform/windows/windows_startup.dart';
 import '../ui/relink_theme.dart';
 
 class StartupSettings extends StatefulWidget {
-  const StartupSettings({required this.store, super.key});
+  const StartupSettings({required this.store, this.mac = false, super.key});
 
-  final WindowsStartup store;
+  final StartupStore store;
+  final bool mac;
 
   @override
   State<StartupSettings> createState() => _StartupSettingsState();
@@ -65,15 +66,23 @@ class _StartupSettingsState extends State<StartupSettings> {
           Padding(
             padding: const EdgeInsets.only(left: 8, bottom: 4),
             child: Text(
-              tr(TextId.windowsStartup),
+              tr(widget.mac ? TextId.macStartup : TextId.windowsStartup),
               style: const TextStyle(fontSize: 18),
             ),
           ),
           CheckboxListTile(
             dense: true,
             controlAffinity: ListTileControlAffinity.leading,
-            title: Text(tr(TextId.launchOnSignIn)),
-            subtitle: Text(tr(TextId.windowsAdministratorPrompt)),
+            title: Text(
+              tr(widget.mac ? TextId.macLogin : TextId.launchOnSignIn),
+            ),
+            subtitle: Text(
+              tr(
+                widget.mac
+                    ? TextId.macLoginHelp
+                    : TextId.windowsAdministratorPrompt,
+              ),
+            ),
             value: options.enabled,
             onChanged: editable
                 ? (value) => _save((
@@ -86,7 +95,7 @@ class _StartupSettingsState extends State<StartupSettings> {
           CheckboxListTile(
             dense: true,
             controlAffinity: ListTileControlAffinity.leading,
-            title: Text(tr(TextId.launchInTray)),
+            title: Text(tr(widget.mac ? TextId.macTray : TextId.launchInTray)),
             value: options.tray,
             onChanged: editable && options.enabled
                 ? (value) => _save((

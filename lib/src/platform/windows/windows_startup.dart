@@ -5,7 +5,12 @@ import 'dart:typed_data';
 typedef StartupOptions = ({bool enabled, bool tray, bool connect});
 typedef StartupRegistration = ({StartupOptions options, bool currentBuild});
 
-final class WindowsStartup {
+abstract interface class StartupStore {
+  Future<StartupRegistration> load();
+  Future<void> save(StartupOptions options);
+}
+
+final class WindowsStartup implements StartupStore {
   const WindowsStartup({this.directory, this.executable});
 
   final Directory? directory;

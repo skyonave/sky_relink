@@ -6,9 +6,10 @@ import '../../routing/routing_rules.dart';
 const maxRoutingRules = 64;
 
 final class RoutingRuleStore {
-  const RoutingRuleStore({File? file}) : _override = file;
+  const RoutingRuleStore({File? file, this.mac = false}) : _override = file;
 
   final File? _override;
+  final bool mac;
   static Future<void> _pendingWrite = Future.value();
 
   File get _file {
@@ -39,12 +40,13 @@ final class RoutingRuleStore {
     final rules = <RoutingRule>[];
     for (final entry in entries) {
       if (entry is String) {
-        rules.add(RoutingRule(entry));
+        rules.add(RoutingRule(entry, macProcess: mac));
       } else if (entry['type'] case final String type) {
         rules.add(
           RoutingRule(
             entry['target'] as String,
             type: RoutingRuleType.values.byName(type),
+            macProcess: mac && type == 'process',
           ),
         );
       } else if (entry['action'] == fallback.opposite.name) {
@@ -77,7 +79,7 @@ final class RoutingRuleStore {
           'fallback': fallback.name,
           'exceptions': [
             for (final rule in rules)
-              if (rule.type == RoutingRuleType.process)
+              if (rule.type == RoutingRuleType.process && !rule.macProcess)
                 rule.displayTarget
               else
                 {'type': rule.type.name, 'target': rule.target},
